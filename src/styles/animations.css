@@ -1,8 +1,23 @@
+:root {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #0f0f10;
+}
+
+/* ---------- Reveal (hook useReveal, usado nas páginas internas) ---------- */
+
 .reveal {
   opacity: 0;
   transition:
-    opacity 0.65s ease-out,
-    transform 0.65s ease-out;
+    opacity 0.9s ease,
+    transform 1s var(--ease-out-expo),
+    filter 0.9s ease;
   transition-delay: var(--reveal-delay, 0ms);
 }
 
@@ -34,10 +49,116 @@
   transform: scale(1);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .reveal {
+/* ---------- Reveal (componente <Reveal>) ---------- */
+
+.fx {
+  opacity: 0;
+  transition:
+    opacity 0.9s ease,
+    transform 1s var(--ease-out-expo),
+    filter 0.9s ease,
+    clip-path 1.2s var(--ease-out-expo);
+  will-change: opacity, transform;
+}
+
+.fx-up {
+  transform: translate3d(0, 28px, 0);
+}
+
+.fx-left {
+  transform: translate3d(-28px, 0, 0);
+}
+
+.fx-right {
+  transform: translate3d(28px, 0, 0);
+}
+
+.fx-scale {
+  transform: scale(0.96);
+}
+
+.fx-blur {
+  filter: blur(10px);
+  transform: translate3d(0, 14px, 0);
+}
+
+.fx-mask {
+  opacity: 1;
+  clip-path: inset(100% 0 0 0);
+}
+
+.fx.fx-in {
+  opacity: 1;
+  filter: blur(0);
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.fx-mask.fx-in {
+  clip-path: inset(0 0 0 0);
+}
+
+/* ---------- Entrada da página (troca de rota) ---------- */
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
     opacity: 1;
     transform: none;
+  }
+}
+
+.page-transition {
+  animation: page-enter 0.7s var(--ease-out-expo) both;
+}
+
+/* ---------- Animações de apoio ---------- */
+
+@keyframes intro-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes line-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal,
+  .fx {
+    opacity: 1;
+    filter: none;
+    clip-path: none;
+    transform: none;
     transition: none;
+  }
+
+  .page-transition {
+    animation: none;
   }
 }

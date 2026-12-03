@@ -10,7 +10,7 @@ import {
   nfsePdfFilename,
   contractPdfFilename,
 } from '../../api/billing';
-import { AreaRestritaLayout, AreaCard, AreaBack } from './AreaRestritaLayout';
+import { PortalAuth, PortalAlert, PortalLoading } from './PortalAuth';
 import { OtpInput } from './OtpInput';
 import { ClientShell, AdminPageHeader, StatusBadge, StatCard } from './admin/ClientShell';
 import { InvoicePdfPreviewModal } from './admin/InvoicePdfPreviewModal';
@@ -248,72 +248,83 @@ export function ClientPortal() {
   );
 
   if (step === 'loading') {
-    return <div className="admin-loading">Carregando...</div>;
+    return <PortalLoading />;
   }
 
-  if (step === 'cnpj' || step === 'code') {
+  if (step === 'cnpj') {
     return (
-      <AreaRestritaLayout>
-        <AreaBack />
-        {step === 'cnpj' && (
-          <AreaCard mark>
-            <h2>Portal do cliente</h2>
-            <p className="area-lead">
-              Informe o CNPJ cadastrado. Enviaremos um código de acesso ao e-mail de faturamento.
-            </p>
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleRequestCode}>
-              <label htmlFor="cnpj">CNPJ</label>
-              <input
-                id="cnpj"
-                value={cnpj}
-                onChange={(e) => setCnpj(maskCnpjInput(e.target.value))}
-                placeholder="00.000.000/0000-00"
-                required
-              />
-              <button type="submit" className="area-btn">Enviar código</button>
-            </form>
-          </AreaCard>
-        )}
-        {step === 'code' && (
-          <AreaCard mark>
-            <h2>Código de acesso</h2>
-            <p className="area-lead">CNPJ: {storedCnpjMasked}</p>
-            {emailMasked ? (
-              <p className="area-lead">
-                Enviamos o código para <strong>{emailMasked}</strong>.
-              </p>
-            ) : (
-              <p className="area-lead">
-                Se o CNPJ estiver cadastrado, enviamos o código ao e-mail de faturamento.
-              </p>
-            )}
-            {message && <div className="area-alert area-alert-success">{message}</div>}
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleVerify}>
-              <label htmlFor="client-otp">Código de 6 dígitos</label>
-              <OtpInput
-                id="client-otp"
-                value={code}
-                onChange={(next) => {
-                  setCode(next);
-                  if (next.length === 6) {
-                    handleVerify(null, next);
-                  }
-                }}
-                autoFocus
-              />
-              <button type="submit" className="area-btn" disabled={code.length !== 6}>Entrar</button>
-              <button type="button" className="area-btn area-btn-secondary" style={{ marginLeft: 8 }} onClick={handleResendCode}>
-                Reenviar código
-              </button>
-              <button type="button" className="area-btn area-btn-secondary" style={{ marginLeft: 8 }} onClick={() => setStep('cnpj')}>
-                Voltar
-              </button>
-            </form>
-          </AreaCard>
-        )}
-      </AreaRestritaLayout>
+      <PortalAuth
+        tab="cliente"
+        title="Portal do cliente"
+        subtitle="Informe o CNPJ cadastrado. Enviaremos um código de acesso ao e-mail de faturamento."
+      >
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleRequestCode}>
+          <div className="pa-field">
+            <label htmlFor="cnpj">CNPJ</label>
+            <input
+              id="cnpj"
+              value={cnpj}
+              onChange={(e) => setCnpj(maskCnpjInput(e.target.value))}
+              placeholder="00.000.000/0000-00"
+              inputMode="numeric"
+              autoComplete="off"
+              required
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit">
+            Enviar código
+          </button>
+        </form>
+      </PortalAuth>
+    );
+  }
+
+  if (step === 'code') {
+    return (
+      <PortalAuth
+        tab="cliente"
+        title="Código de acesso"
+        subtitle={
+          emailMasked ? (
+            <>
+              CNPJ {storedCnpjMasked}. Enviamos o código para <strong>{emailMasked}</strong>.
+            </>
+          ) : (
+            <>CNPJ {storedCnpjMasked}. Se o CNPJ estiver cadastrado, enviamos o código ao e-mail de faturamento.</>
+          )
+        }
+      >
+        {message && <PortalAlert type="success">{message}</PortalAlert>}
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleVerify}>
+          <div className="pa-field">
+            <label htmlFor="client-otp">Código de 6 dígitos</label>
+            <OtpInput
+              id="client-otp"
+              value={code}
+              onChange={(next) => {
+                setCode(next);
+                if (next.length === 6) {
+                  handleVerify(null, next);
+                }
+              }}
+              autoFocus
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit" disabled={code.length !== 6}>
+            Entrar
+          </button>
+          <div className="pa-links">
+            <button type="button" className="pa-link" onClick={() => setStep('cnpj')}>
+              <i className="fas fa-arrow-left" aria-hidden="true" /> Voltar
+            </button>
+            <button type="button" className="pa-link" onClick={handleResendCode}>
+              Reenviar código
+            </button>
+          </div>
+        </form>
+      </PortalAuth>
     );
   }
 

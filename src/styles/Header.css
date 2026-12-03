@@ -232,3 +232,64 @@
         display: block;
     }
 }
+
+/* ---------- Acabamento moderno ---------- */
+
+.navbar {
+    background: rgba(15, 15, 16, 0.9);
+    -webkit-backdrop-filter: saturate(140%) blur(14px);
+    backdrop-filter: saturate(140%) blur(14px);
+    border-bottom: 1px solid rgba(244, 242, 238, 0.08);
+}
+
+.navbar .nav-hr {
+    display: none;
+}
+
+.nav-links {
+    position: relative;
+    font-family: 'Montserrat', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(244, 242, 238, 0.72);
+    transition: color 0.3s ease;
+}
+
+.nav-links:hover {
+    color: #ffffff;
+}
+
+@media screen and (min-width: 961px) {
+    .nav-links::after {
+        content: '';
+        position: absolute;
+        left: 0.85rem;
+        right: 0.85rem;
+        bottom: 24px;
+        height: 1px;
+        background: #cbb68e;
+        transform: scaleX(0);
+        transform-origin: left;
+        transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .nav-links:hover {
+        border-bottom: none;
+    }
+
+    .nav-links:hover::after {
+        transform: scaleX(1);
+    }
+}
+
+@media screen and (max-width: 960px) {
+    .nav-menu.active {
+        background: rgba(15, 15, 16, 0.97);
+    }
+
+    .nav-links {
+        font-size: 0.8rem;
+    }
+}

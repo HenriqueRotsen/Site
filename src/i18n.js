@@ -15,7 +15,7 @@ i18n
       escapeValue: false, 
     },
     backend: {
-      loadPath: `${process.env.PUBLIC_URL}/locales/{{lng}}/translation.json?v=3`,
+      loadPath: `${process.env.PUBLIC_URL}/locales/{{lng}}/translation.json?v=4`,
     },
     detection: {
       order: ['localStorage', 'navigator'], 

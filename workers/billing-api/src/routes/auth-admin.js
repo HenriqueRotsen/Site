@@ -13,6 +13,7 @@ import {
   destroySession,
   getSession,
   sessionCookie,
+  sessionHours,
   clearSessionCookie,
   requireAdmin,
 } from '../lib/session.js';
@@ -200,7 +201,7 @@ export async function handleAdminAuth(request, env, origin, path) {
 
     await env.DB.prepare('DELETE FROM admin_otp WHERE admin_id = ?').bind(admin.id).run();
 
-    const hours = parseInt(env.SESSION_HOURS || '8', 10);
+    const hours = sessionHours(env);
     const session = await createSession(env.DB, { role: 'admin', adminId: admin.id, hours });
     await audit(env.DB, { actorRole: 'admin', actorId: admin.id, action: 'admin_login', ip });
 

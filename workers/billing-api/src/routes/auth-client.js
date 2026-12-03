@@ -1,7 +1,7 @@
 import { json, readJson } from '../lib/http.js';
 import { otpCode, sha256Hex, uuid, nowIso, addMinutes } from '../lib/crypto.js';
 import { validateCnpj, cnpjHash, normalizeCnpj } from '../lib/cnpj.js';
-import { createSession, destroySession, getSession, sessionCookie, clearSessionCookie, requireClient } from '../lib/session.js';
+import { createSession, destroySession, getSession, sessionCookie, sessionHours, clearSessionCookie, requireClient } from '../lib/session.js';
 import { audit, checkRateLimit } from '../lib/audit.js';
 import { sendEmail, otpEmailHtml } from '../lib/email.js';
 
@@ -129,7 +129,7 @@ export async function handleClientAuth(request, env, origin, path) {
 
     await env.DB.prepare('DELETE FROM client_otp WHERE client_id = ?').bind(client.id).run();
 
-    const hours = parseInt(env.SESSION_HOURS || '8', 10);
+    const hours = sessionHours(env);
     const session = await createSession(env.DB, { role: 'client', clientId: client.id, hours });
     await audit(env.DB, { actorRole: 'client', actorId: client.id, action: 'client_login', ip });
 

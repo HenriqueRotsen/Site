@@ -1,5 +1,5 @@
 import { json, noContent } from './lib/http.js';
-import { cleanupExpiredSessions } from './lib/session.js';
+import { cleanupExpiredSessions, renewSessionIfNeeded } from './lib/session.js';
 import { handleAdminAuth } from './routes/auth-admin.js';
 import { handleClientAuth } from './routes/auth-client.js';
 import { handleAdminClients } from './routes/admin-clients.js';
@@ -52,7 +52,17 @@ export default {
   async fetch(request, env, ctx) {
     try {
       ctx.waitUntil(cleanupExpiredSessions(env.DB));
-      return await route(request, env);
+      const renewedCookie =
+        request.method === 'OPTIONS' ? null : await renewSessionIfNeeded(env.DB, request, env);
+      const response = await route(request, env);
+      // Sessão deslizante: reenvia o cookie com a nova validade, exceto quando a rota já
+      // mexeu no cookie (login/logout).
+      if (renewedCookie && !response.headers.has('Set-Cookie')) {
+        const renewed = new Response(response.body, response);
+        renewed.headers.append('Set-Cookie', renewedCookie);
+        return renewed;
+      }
+      return response;
     } catch (err) {
       console.error('billing-api error:', err);
       const origin = request.headers.get('Origin') || '';

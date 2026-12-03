@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { billingApi, formatBRL, formatDate, maskCnpjInput, downloadBlob, invoicePdfFilename, nfsePdfFilename, contractPdfFilename } from '../../api/billing';
 import { maskPhoneInput, maskCepInput, fetchCep, formatAddressLine } from '../../utils/brazilianInput';
-import { AreaRestritaLayout, AreaCard, AreaBack } from './AreaRestritaLayout';
+import { PortalAuth, PortalAlert, PortalLoading } from './PortalAuth';
 import { PasswordInput } from './PasswordInput';
 import { OtpInput } from './OtpInput';
 import { AdminShell, AdminPageHeader, StatusBadge, StatCard } from './admin/AdminShell';
@@ -1127,85 +1127,100 @@ export function AdminPortal() {
   }, {});
 
   if (step === 'loading') {
-    return <div className="admin-loading">Carregando...</div>;
+    return <PortalLoading />;
   }
 
-  if (step === 'login' || step === 'otp') {
+  if (step === 'login') {
     return (
-      <AreaRestritaLayout>
-        <AreaBack />
-        {step === 'login' && (
-          <AreaCard mark>
-            <h2>Administração</h2>
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleLogin}>
-              <label htmlFor="email">E-mail</label>
-              <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-              <label htmlFor="password">Senha</label>
-              <PasswordInput
-                id="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              <button type="submit" className="area-btn" disabled={otpBusy}>
-                {otpBusy ? 'Enviando...' : 'Continuar'}
-              </button>
-            </form>
-          </AreaCard>
-        )}
-        {step === 'otp' && (
-          <AreaCard mark>
-            <h2>Código de verificação</h2>
-            <p className="area-lead">
-              Enviamos um código de 6 dígitos para {emailMasked || email}.
-            </p>
-            {otpMessage && <div className="area-alert area-alert-success">{otpMessage}</div>}
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleVerifyOtp}>
-              <label htmlFor="admin-otp">Código</label>
-              <OtpInput
-                id="admin-otp"
-                value={otpCode}
-                onChange={(next) => {
-                  setOtpCode(next);
-                  if (next.length === 6 && !otpBusy) {
-                    handleVerifyOtp(null, next);
-                  }
-                }}
-                autoFocus
-                disabled={otpBusy}
-              />
-              <button type="submit" className="area-btn" disabled={otpBusy || otpCode.length !== 6}>
-                {otpBusy ? 'Verificando...' : 'Entrar'}
-              </button>
-              <button
-                type="button"
-                className="area-btn area-btn-secondary"
-                style={{ marginLeft: 8 }}
-                onClick={handleResendOtp}
-                disabled={otpBusy}
-              >
-                Reenviar código
-              </button>
-              <button
-                type="button"
-                className="area-btn area-btn-secondary"
-                style={{ marginLeft: 8 }}
-                onClick={() => {
-                  setStep('login');
-                  setOtpCode('');
-                  setError('');
-                  setOtpMessage('');
-                }}
-                disabled={otpBusy}
-              >
-                Voltar
-              </button>
-            </form>
-          </AreaCard>
-        )}
-      </AreaRestritaLayout>
+      <PortalAuth
+        tab="admin"
+        title="Administração"
+        subtitle="Entre com seu e-mail e senha. Depois, confirme o código enviado ao seu e-mail."
+      >
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleLogin}>
+          <div className="pa-field">
+            <label htmlFor="email">E-mail</label>
+            <input
+              id="email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="voce@empresa.com"
+              autoComplete="username"
+              required
+            />
+          </div>
+          <div className="pa-field">
+            <label htmlFor="password">Senha</label>
+            <PasswordInput
+              id="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Sua senha"
+              required
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit" disabled={otpBusy}>
+            {otpBusy ? 'Enviando…' : 'Continuar'}
+          </button>
+        </form>
+      </PortalAuth>
+    );
+  }
+
+  if (step === 'otp') {
+    return (
+      <PortalAuth
+        tab="admin"
+        title="Código de verificação"
+        subtitle={
+          <>
+            Enviamos um código de 6 dígitos para <strong>{emailMasked || email}</strong>.
+          </>
+        }
+      >
+        {otpMessage && <PortalAlert type="success">{otpMessage}</PortalAlert>}
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleVerifyOtp}>
+          <div className="pa-field">
+            <label htmlFor="admin-otp">Código</label>
+            <OtpInput
+              id="admin-otp"
+              value={otpCode}
+              onChange={(next) => {
+                setOtpCode(next);
+                if (next.length === 6 && !otpBusy) {
+                  handleVerifyOtp(null, next);
+                }
+              }}
+              autoFocus
+              disabled={otpBusy}
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit" disabled={otpBusy || otpCode.length !== 6}>
+            {otpBusy ? 'Verificando…' : 'Entrar'}
+          </button>
+          <div className="pa-links">
+            <button
+              type="button"
+              className="pa-link"
+              onClick={() => {
+                setStep('login');
+                setOtpCode('');
+                setError('');
+                setOtpMessage('');
+              }}
+              disabled={otpBusy}
+            >
+              <i className="fas fa-arrow-left" aria-hidden="true" /> Voltar
+            </button>
+            <button type="button" className="pa-link" onClick={handleResendOtp} disabled={otpBusy}>
+              Reenviar código
+            </button>
+          </div>
+        </form>
+      </PortalAuth>
     );
   }
 

@@ -1,23 +1,28 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { AreaRestritaLayout, AreaCard } from './AreaRestritaLayout';
-import '../../styles/AreaRestrita.css';
+import React, { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { billingApi } from '../../api/billing';
+import { PortalLoading } from './PortalAuth';
 
+/**
+ * Entrada do Portal (botão "Portal" do menu).
+ * Com sessão ativa, vai direto para o app (admin ou cliente); sem sessão, abre o login do cliente.
+ */
 export function AreaRestrita() {
-  return (
-    <AreaRestritaLayout>
-      <AreaCard mark className="area-card--intro">
-        <h1>Área restrita</h1>
-        <p className="area-lead">Acesso exclusivo para administração e clientes.</p>
-        <div className="area-grid-2">
-          <Link to="/area-restrita/admin" className="area-choice-btn">
-            <strong>Administração</strong>
-          </Link>
-          <Link to="/area-restrita/cliente" className="area-choice-btn">
-            <strong>Portal do cliente</strong>
-          </Link>
-        </div>
-      </AreaCard>
-    </AreaRestritaLayout>
-  );
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [admin, client] = await Promise.allSettled([billingApi.adminMe(), billingApi.clientMe()]);
+      if (cancelled) return;
+      if (admin.status === 'fulfilled') navigate('/area-restrita/admin', { replace: true });
+      else if (client.status === 'fulfilled') navigate('/area-restrita/cliente', { replace: true });
+      else navigate('/area-restrita/cliente', { replace: true });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
+  return <PortalLoading />;
 }
