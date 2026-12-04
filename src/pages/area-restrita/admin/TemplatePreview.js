@@ -38,7 +38,7 @@ function Scaled({ width, children, contentHeight }) {
   }, [contentHeight, children]);
 
   return (
-    <div ref={outerRef} className="tpl-scaled" style={{ height: height * scale || undefined }}>
+    <div ref={outerRef} className="tpl-scaled" style={{ height: height * scale || undefined, maxWidth: width, margin: '0 auto' }}>
       <div
         ref={innerRef}
         className="tpl-scaled__inner"
