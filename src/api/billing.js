@@ -17,7 +17,9 @@ async function request(path, options = {}) {
     });
   } catch {
     throw new Error(
-      'Não foi possível conectar à API de faturamento. Verifique se o billing-api está rodando.'
+      process.env.NODE_ENV === 'production'
+        ? 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.'
+        : 'Não foi possível conectar à API de faturamento. Verifique se o billing-api está rodando.'
     );
   }
 
@@ -187,6 +189,8 @@ export const billingApi = {
     request('/admin/contract-templates', { method: 'POST', body: JSON.stringify(payload) }),
   updateContractTemplate: (id, payload) =>
     request(`/admin/contract-templates/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  previewTemplate: (payload) =>
+    request('/admin/contract-templates/preview', { method: 'POST', body: JSON.stringify(payload) }),
   deleteContractTemplate: (id) =>
     request(`/admin/contract-templates/${id}`, { method: 'DELETE' }),
 
