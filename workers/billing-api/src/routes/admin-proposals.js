@@ -3,7 +3,7 @@ import { isEmail } from '../lib/validate.js';
 import { uuid, nowIso, randomToken, sha256Hex } from '../lib/crypto.js';
 import { requireAdmin } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
-import { deliverEmail, isDevMail, proposalEmailHtml, formatDateBR, ownerCopyEmails, mergeCcEmails } from '../lib/email.js';
+import { deliverEmail, isDevMail, proposalEmailHtml, ownerSentCopyEmailHtml, formatDateBR, ownerCopyEmails } from '../lib/email.js';
 import { resolveIssuer } from '../lib/issuer.js';
 import { nextProposalNumber, proposalVariables, renderProposalBody, proposalDto, priceLines } from '../lib/proposals.js';
 import { siteBase } from '../lib/signature.js';
@@ -96,27 +96,45 @@ async function storeLogo(env, proposalId, logo) {
 }
 
 async function sendProposal(env, row, token) {
-  const cc = mergeCcEmails(row.prospect_email, ownerCopyEmails(env));
+  const priceSummary = priceLines({
+    setupFeeCents: row.setup_fee_cents,
+    recurringFeeCents: row.recurring_fee_cents,
+    recurringPeriod: row.recurring_period,
+  }).replace(/^- /gm, '').replace(/\n/g, ' · ');
+  // O link pessoal vai só para o interessado; o dono recebe uma cópia sem o link.
   await deliverEmail(env, {
     from: 'Henrique Rotsen <contato@henriquerotsen.com.br>',
     to: row.prospect_email,
-    cc: cc.length ? cc : undefined,
     replyTo: 'contato@henriquerotsen.com.br',
     subject: `Proposta ${row.number}: ${row.title}`,
     html: proposalEmailHtml({
       prospectName: row.prospect_name,
       company: row.prospect_company,
       title: row.title,
-      priceSummary: priceLines({
-        setupFeeCents: row.setup_fee_cents,
-        recurringFeeCents: row.recurring_fee_cents,
-        recurringPeriod: row.recurring_period,
-      }).replace(/^- /gm, '').replace(/\n/g, ' · '),
+      priceSummary,
       validUntil: row.valid_until ? formatDateBR(row.valid_until) : '',
       proposalUrl: proposalUrl(env, token),
       siteUrl: env.SITE_URL,
     }),
   });
+  const owners = ownerCopyEmails(env).filter((e) => e !== String(row.prospect_email || '').toLowerCase());
+  if (owners.length) {
+    await deliverEmail(env, {
+      from: 'Henrique Rotsen <contato@henriquerotsen.com.br>',
+      to: owners[0],
+      cc: owners.length > 1 ? owners.slice(1) : undefined,
+      subject: `Cópia: proposta ${row.number} enviada para ${row.prospect_company || row.prospect_name}`,
+      html: ownerSentCopyEmailHtml({
+        kind: 'proposta',
+        number: row.number,
+        title: row.title,
+        recipient: `${row.prospect_name} <${row.prospect_email}>`,
+        adminUrl: `${siteBase(env)}/#/area-restrita/admin`,
+        siteUrl: env.SITE_URL,
+        extraLines: [priceSummary],
+      }),
+    });
+  }
 }
 
 export async function handleAdminProposals(request, env, origin, path) {
@@ -140,7 +158,7 @@ export async function handleAdminProposals(request, env, origin, path) {
     if (path === '/admin/proposals/preview' && request.method === 'POST') {
       const input = parseInput((await readJson(request)) || {});
       if (!input.templateId) return json({ error: 'Escolha um modelo de proposta.' }, 400, origin);
-      const built = await buildBody(env, input, 'P-0000-000');
+      const built = await buildBody(env, input, 'PR-XXXX-XXXX');
       return json({ bodyText: built.bodyText, title: built.title }, 200, origin);
     }
 

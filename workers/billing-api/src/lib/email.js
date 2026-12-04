@@ -427,3 +427,37 @@ export function ownerDigestEmailHtml({ siteUrl, dueToday = [], overdue = [], sig
     ${list('Contratos assinados', signedToday)}`;
   return brandedEmailShell({ siteUrl, label: 'Resumo diário', title: 'Cobranças de hoje', bodyHtml, ctaLabel: 'Abrir o portal', ctaUrl: adminUrl, footerNote: 'Enviado automaticamente pelo seu portal.' });
 }
+
+/**
+ * Cópia para o dono: avisa o que foi enviado, SEM o link de ação do cliente
+ * (assinar ou aceitar). Quem tem só a cópia não consegue agir pelo cliente.
+ */
+export function ownerSentCopyEmailHtml({ kind, number, title, recipient, adminUrl, siteUrl, extraLines = [] }) {
+  const what = kind === 'proposta' ? 'A proposta' : 'O contrato';
+  const bodyHtml = `
+    ${p(`${what} <strong>${escapeHtml(number)}</strong> foi enviad${kind === 'proposta' ? 'a' : 'o'} para <strong>${escapeHtml(recipient)}</strong>.`)}
+    ${infoBox(kind === 'proposta' ? 'Proposta enviada' : 'Contrato enviado', title || number, [
+      ...extraLines,
+      kind === 'proposta'
+        ? 'O aceite exige um código enviado ao e-mail do cliente.'
+        : 'A assinatura exige um código enviado ao e-mail do cliente.',
+    ].filter(Boolean))}
+    ${p('Esta é a sua cópia: por segurança, ela não traz o link pessoal do cliente. Acompanhe o andamento pelo portal.')}`;
+  return brandedEmailShell({
+    siteUrl,
+    label: 'Cópia de envio',
+    title: kind === 'proposta' ? 'Proposta enviada' : 'Contrato enviado para assinatura',
+    bodyHtml,
+    ctaLabel: adminUrl ? 'Abrir o portal' : undefined,
+    ctaUrl: adminUrl || undefined,
+    footerNote: footer(siteUrl),
+  });
+}
+
+export function proposalAcceptCodeEmailHtml({ code, number, siteUrl }) {
+  const bodyHtml = `
+    ${p(`Use o código abaixo para confirmar o aceite da proposta <strong>${escapeHtml(number)}</strong>.`)}
+    <p style="margin:8px 0 20px;font-family:'Courier New',monospace;font-size:36px;letter-spacing:0.3em;font-weight:700;color:#ffffff;">${escapeHtml(code)}</p>
+    ${p('O código vale por 10 minutos. Se você não pediu, ignore este e-mail: nada será aceito sem ele.')}`;
+  return brandedEmailShell({ siteUrl, label: 'Proposta comercial', title: 'Código de confirmação', bodyHtml, footerNote: footer(siteUrl) });
+}

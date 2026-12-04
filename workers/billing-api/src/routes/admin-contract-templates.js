@@ -192,7 +192,7 @@ async function templatePreview(env, body) {
 
   if (kind === 'proposta') {
     const pseudo = {
-      number: 'P-0000-001',
+      number: 'PR-7K4Q-M2XD',
       prospect_name: 'Mariana Costa',
       prospect_company: 'Studio Aurora',
       created_at: new Date().toISOString(),
@@ -254,7 +254,7 @@ async function templatePreview(env, body) {
   const merged = mergeContractBody(template, sample, issuerEnv);
   const html = await buildContractDocumentHtml({
     bodyHtml: merged.bodyHtml,
-    number: 'C-0000-001',
+    number: 'CT-9F3B-QW6H',
     env: issuerEnv,
     vars: merged.vars,
     signatureMode: 'digital',

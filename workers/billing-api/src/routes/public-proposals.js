@@ -1,11 +1,14 @@
 // Página pública da proposta (sem cadastro): ver, aceitar ou recusar.
 import { json, readJson, corsHeaders } from '../lib/http.js';
-import { nowIso, sha256Hex } from '../lib/crypto.js';
+import { nowIso, sha256Hex, otpCode, addMinutes, isExpired, uuid } from '../lib/crypto.js';
 import { audit, checkRateLimit } from '../lib/audit.js';
-import { deliverEmail, proposalAcceptedEmailHtml, ownerCopyEmails } from '../lib/email.js';
+import { deliverEmail, isDevMail, proposalAcceptedEmailHtml, proposalAcceptCodeEmailHtml, ownerCopyEmails } from '../lib/email.js';
 import { resolveIssuer } from '../lib/issuer.js';
 import { convertAcceptedProposal } from '../lib/proposals.js';
-import { siteBase } from '../lib/signature.js';
+import { siteBase, maskEmail } from '../lib/signature.js';
+
+const ACCEPT_OTP_MINUTES = 10;
+const ACCEPT_OTP_MAX_ATTEMPTS = 5;
 
 async function loadByToken(db, token) {
   if (!/^[a-f0-9]{64}$/.test(String(token || ''))) return null;
@@ -28,6 +31,7 @@ function publicView(row, issuer) {
     prospectName: row.prospect_name,
     prospectCompany: row.prospect_company || '',
     prospectEmail: row.prospect_email,
+    prospectEmailMasked: maskEmail(row.prospect_email),
     hasLogo: Boolean(row.logo_key),
     bodyText: row.body_text,
     serviceName: row.service_name || row.title,
@@ -49,7 +53,7 @@ function publicView(row, issuer) {
 }
 
 export async function handlePublicProposals(request, env, origin, path) {
-  const match = path.match(/^\/public\/proposals\/([a-f0-9]{64})(\/logo|\/accept|\/decline)?$/);
+  const match = path.match(/^\/public\/proposals\/([a-f0-9]{64})(\/logo|\/accept|\/decline|\/code)?$/);
   if (!match) return null;
   const [, token, action] = match;
   const ip = request.headers.get('CF-Connecting-IP') || '';
@@ -92,11 +96,49 @@ export async function handlePublicProposals(request, env, origin, path) {
     return json({ ok: true }, 200, origin);
   }
 
+  // ---------- Código de confirmação: sempre para o e-mail a quem a proposta foi enviada ----------
+  if (action === '/code' && request.method === 'POST') {
+    const byProposal = await checkRateLimit(env.DB, `proposal-code:${row.id}`, 5, 15);
+    if (!byProposal.allowed) return json({ error: 'Muitos códigos pedidos. Aguarde alguns minutos.' }, 429, origin);
+    const code = otpCode();
+    await env.DB.prepare('DELETE FROM proposal_accept_otp WHERE proposal_id = ?').bind(row.id).run();
+    await env.DB.prepare(
+      'INSERT INTO proposal_accept_otp (id, proposal_id, code_hash, expires_at, ip_address) VALUES (?, ?, ?, ?, ?)'
+    )
+      .bind(uuid(), row.id, await sha256Hex(code), addMinutes(nowIso(), ACCEPT_OTP_MINUTES), ip)
+      .run();
+    await deliverEmail(env, {
+      from: 'Henrique Rotsen <contato@henriquerotsen.com.br>',
+      to: row.prospect_email,
+      subject: `${code} é o seu código para aceitar a proposta ${row.number}`,
+      html: proposalAcceptCodeEmailHtml({ code, number: row.number, siteUrl: env.SITE_URL }),
+    });
+    await audit(env.DB, { actorRole: 'prospect', action: 'proposal_accept_code_sent', resourceType: 'proposal', resourceId: row.id, ip });
+    return json(
+      { ok: true, emailMasked: maskEmail(row.prospect_email), ...(isDevMail(env) ? { devCode: code } : {}) },
+      200,
+      origin
+    );
+  }
+
   if (action === '/accept' && request.method === 'POST') {
     const name = String(body.name || '').replace(/\s+/g, ' ').trim();
     if (name.split(' ').length < 2) return json({ error: 'Informe seu nome completo.' }, 400, origin);
     if (body.accepted !== true) return json({ error: 'Confirme que aceita a proposta.' }, 400, origin);
     if (!String(body.legalName || '').trim()) return json({ error: 'Informe a razão social da empresa.' }, 400, origin);
+    const code = String(body.code || '').replace(/\D/g, '');
+    if (!/^\d{6}$/.test(code)) return json({ error: 'Informe o código de 6 dígitos enviado ao seu e-mail.' }, 400, origin);
+    const otp = await env.DB.prepare(
+      'SELECT * FROM proposal_accept_otp WHERE proposal_id = ? ORDER BY created_at DESC LIMIT 1'
+    )
+      .bind(row.id)
+      .first();
+    if (!otp || isExpired(otp.expires_at)) return json({ error: 'Código expirado. Peça um novo código.' }, 401, origin);
+    if (otp.attempts >= ACCEPT_OTP_MAX_ATTEMPTS) return json({ error: 'Muitas tentativas. Peça um novo código.' }, 429, origin);
+    if ((await sha256Hex(code)) !== otp.code_hash) {
+      await env.DB.prepare('UPDATE proposal_accept_otp SET attempts = attempts + 1 WHERE id = ?').bind(otp.id).run();
+      return json({ error: 'Código incorreto.' }, 401, origin);
+    }
 
     const now = nowIso();
     const acceptance = {
@@ -109,6 +151,8 @@ export async function handlePublicProposals(request, env, origin, path) {
       ip,
       user_agent: String(request.headers.get('User-Agent') || '').slice(0, 300),
       content_hash: await sha256Hex(`${row.number}\n${row.title}\n${row.body_text}`),
+      verified_email: String(row.prospect_email || '').toLowerCase(),
+      otp_verified_at: now,
       accepted_at: now,
     };
 
@@ -126,6 +170,7 @@ export async function handlePublicProposals(request, env, origin, path) {
       .bind(now, JSON.stringify({ ...acceptance, cnpj: undefined }), client.id, contractId, now, row.id)
       .run();
     if (!result.meta?.changes) return json({ error: 'Esta proposta já foi respondida.' }, 409, origin);
+    await env.DB.prepare('DELETE FROM proposal_accept_otp WHERE proposal_id = ?').bind(row.id).run();
 
     await audit(env.DB, { actorRole: 'prospect', action: 'proposal_accepted', resourceType: 'proposal', resourceId: row.id, ip, metadata: { name, clientId: client.id, contractId } });
 
