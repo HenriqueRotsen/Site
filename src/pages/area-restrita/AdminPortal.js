@@ -24,6 +24,7 @@ import { ContractForm, emptyContractForm } from './admin/ContractForm';
 import { ContractTemplateForm, emptyTemplateForm } from './admin/ContractTemplateForm';
 import { syncVariablesFromBody } from '../../utils/templateVarSync';
 import { Pagination } from './admin/Pagination';
+import { MeiInsights, RevenueChart } from './admin/MeiInsights';
 
 const PAGE_SIZE = 10;
 
@@ -93,29 +94,7 @@ const UF_LIST = [
   'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
 ];
 
-const MONTH_SHORT_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
-function monthLabel(ym) {
-  const month = Number(String(ym || '').slice(5, 7));
-  return MONTH_SHORT_PT[month - 1] || ym;
-}
-
-function fillMeiMonths(mei) {
-  if (!mei?.year) return [];
-  const byMonth = new Map((mei.byMonth || []).map((row) => [row.month, row]));
-  const now = new Date();
-  const currentYear = String(now.getFullYear());
-  const lastMonth = mei.year === currentYear ? now.getMonth() + 1 : 12;
-  return Array.from({ length: lastMonth }, (_, idx) => {
-    const month = `${mei.year}-${String(idx + 1).padStart(2, '0')}`;
-    const row = byMonth.get(month);
-    return {
-      month,
-      count: row?.count || 0,
-      totalCents: row?.totalCents || 0,
-    };
-  });
-}
 
 function clientToForm(client) {
   return {
@@ -1179,13 +1158,6 @@ export function AdminPortal() {
     0
   );
 
-  const maxRevenue = dashboard?.revenueByMonth?.length
-    ? Math.max(...dashboard.revenueByMonth.map((m) => m.totalCents))
-    : 0;
-  const meiMonths = fillMeiMonths(dashboard?.mei);
-  const maxMeiMonth = meiMonths.length
-    ? Math.max(...meiMonths.map((m) => m.totalCents), 0)
-    : 0;
   const meiUsedPercent = dashboard?.mei
     ? Math.min(100, Number(dashboard.mei.usedPercent || 0))
     : 0;
@@ -1365,7 +1337,10 @@ export function AdminPortal() {
               <div className="admin-panel__header">
                 <div>
                   <h2>Faturamento MEI · {dashboard.mei.year}</h2>
-                  <p>Soma das NFS-e pela competência, contra o teto anual de {formatBRL(dashboard.mei.limitCents)}</p>
+                  <p>
+                    Soma das NFS-e pela competência, contra o teto {dashboard.mei.proportional ? 'proporcional' : 'anual'} de{' '}
+                    {formatBRL(dashboard.mei.limitCents)}
+                  </p>
                 </div>
                 <button type="button" className="admin-btn admin-btn--secondary" onClick={() => navigatePage('nfse')}>
                   Ver notas
@@ -1404,58 +1379,19 @@ export function AdminPortal() {
                   hint={`${dashboard.mei.allTimeCount} NFS-e arquivada${dashboard.mei.allTimeCount === 1 ? '' : 's'}`}
                 />
               </div>
-              <div className="admin-mei-meter">
-                <div className="admin-mei-meter__labels">
-                  <span>Uso do teto MEI</span>
-                  <strong>
-                    {formatBRL(dashboard.mei.yearCents)} / {formatBRL(dashboard.mei.limitCents)}
-                  </strong>
-                </div>
-                <div
-                  className={`admin-mei-meter__track${meiUsedPercent >= 80 ? ' is-warning' : ''}`}
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(meiUsedPercent)}
-                  aria-label="Percentual do teto anual MEI utilizado"
-                >
-                  <span style={{ width: `${meiUsedPercent}%` }} />
-                </div>
-              </div>
-              {meiMonths.some((m) => m.totalCents > 0) && (
-                <div className="admin-revenue-bars admin-revenue-bars--mei">
-                  {meiMonths.map((m) => (
-                    <div key={m.month} className="admin-revenue-bar">
-                      <div
-                        className="admin-revenue-bar__fill"
-                        style={{ height: `${maxMeiMonth ? Math.max(6, (m.totalCents / maxMeiMonth) * 100) : 6}%` }}
-                        title={`${monthLabel(m.month)}: ${formatBRL(m.totalCents)} · ${m.count} NFS-e`}
-                      />
-                      <span>{monthLabel(m.month)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <MeiInsights mei={dashboard.mei} />
             </div>
           )}
 
           {dashboard.revenueByMonth?.length > 0 && (
             <div className="admin-panel">
               <div className="admin-panel__header">
-                <h2>Receita por mês</h2>
+                <div>
+                  <h2>Receita por mês</h2>
+                  <p>Faturas pagas pelo portal, pelo mês do pagamento</p>
+                </div>
               </div>
-              <div className="admin-revenue-bars">
-                {[...dashboard.revenueByMonth].reverse().slice(-6).map((m) => (
-                  <div key={m.month} className="admin-revenue-bar">
-                    <div
-                      className="admin-revenue-bar__fill"
-                      style={{ height: `${maxRevenue ? (m.totalCents / maxRevenue) * 100 : 0}%` }}
-                      title={formatBRL(m.totalCents)}
-                    />
-                    <span>{m.month.slice(5)}/{m.month.slice(2, 4)}</span>
-                  </div>
-                ))}
-              </div>
+              <RevenueChart months={dashboard.revenueByMonth} />
             </div>
           )}
 
