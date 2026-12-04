@@ -52,6 +52,7 @@ ISSUER_SITE = "henriquerotsen.com.br"
 ISSUER_CITY_UF = "Belo Horizonte / MG"
 CONTRACT_FROM_EMAIL = "Henrique Rotsen <contato@henriquerotsen.com.br>"
 MEI_ANNUAL_LIMIT_CENTS = "8100000"
+MEI_OPENING_DATE = "2026-04-15" # CCMEI: no ano de abertura o teto é proporcional aos meses de atividade
 
 [triggers]
 crons = ["0 12 * * *"]

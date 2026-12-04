@@ -2,6 +2,87 @@ import { json } from '../lib/http.js';
 import { requireAdmin } from '../lib/session.js';
 import { parsePagination, paginationMeta } from '../lib/pagination.js';
 
+const PERIOD_MONTHS = { mensal: 1, trimestral: 3, semestral: 6, anual: 12 };
+
+function addMonthsYm(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+/**
+ * Teto MEI do ano. No ano de abertura é proporcional: limite anual ÷ 12 por mês de
+ * atividade, contando o mês de abertura inteiro (LC 123/2006, art. 18-A, § 2º).
+ */
+export function meiLimitForYear(env, year) {
+  const annual = Math.max(0, parseInt(env.MEI_ANNUAL_LIMIT_CENTS || '8100000', 10) || 8100000);
+  const opening = String(env.MEI_OPENING_DATE || '').slice(0, 10);
+  const openingYear = Number(opening.slice(0, 4));
+  const openingMonth = Number(opening.slice(5, 7));
+  if (openingYear && Number(year) === openingYear && openingMonth >= 1) {
+    const activeMonths = 12 - openingMonth + 1;
+    return {
+      limitCents: Math.round((annual / 12) * activeMonths),
+      annualLimitCents: annual,
+      proportional: activeMonths < 12,
+      activeMonths,
+      firstMonth: `${year}-${String(openingMonth).padStart(2, '0')}`,
+      openingDate: opening,
+    };
+  }
+  return {
+    limitCents: annual,
+    annualLimitCents: annual,
+    proportional: false,
+    activeMonths: 12,
+    firstMonth: `${year}-01`,
+    openingDate: opening || null,
+  };
+}
+
+/** Mensalidades previstas por mês (contratos vigentes), normalizadas para o mês em que são cobradas. */
+async function recurringSchedule(db, fromYm, toYm) {
+  const { results } = await db
+    .prepare(
+      `SELECT c.subscription_fee_cents, c.subscription_period, c.start_date, c.duration_months, c.billing_status,
+              cl.legal_name AS client_name
+       FROM contracts c JOIN clients cl ON cl.id = c.client_id
+       WHERE c.status NOT IN ('rascunho', 'cancelado')
+         AND COALESCE(c.signature_status, '') != 'cancelada'
+         AND COALESCE(c.billing_status, '') NOT IN ('pausado', 'encerrado')
+         AND c.subscription_fee_cents > 0`
+    )
+    .all();
+  const months = [];
+  for (let ym = fromYm; ym <= toYm; ym = addMonthsYm(ym, 1)) months.push(ym);
+  const byMonth = Object.fromEntries(months.map((m) => [m, 0]));
+  const contracts = [];
+  for (const r of results || []) {
+    const start = String(r.start_date || '').slice(0, 7);
+    if (!start) continue;
+    const step = PERIOD_MONTHS[r.subscription_period] || 1;
+    const duration = Number(r.duration_months) || 12;
+    const end = addMonthsYm(start, duration - 1);
+    let active = false;
+    for (let i = 0; i < duration; i += step) {
+      const ym = addMonthsYm(start, i);
+      if (ym in byMonth) {
+        byMonth[ym] += Number(r.subscription_fee_cents) || 0;
+        active = true;
+      }
+    }
+    if (active) {
+      contracts.push({
+        clientName: r.client_name,
+        feeCents: Number(r.subscription_fee_cents) || 0,
+        period: r.subscription_period || 'mensal',
+        endsOn: end,
+      });
+    }
+  }
+  return { byMonth: months.map((m) => ({ month: m, totalCents: byMonth[m] })), contracts };
+}
+
 export async function handleAdminDashboard(request, env, origin, path) {
   if (path !== '/admin/dashboard') return null;
 
@@ -63,10 +144,12 @@ export async function handleAdminDashboard(request, env, origin, path) {
       .all();
 
     const { results: byMonth } = await env.DB.prepare(
-      `SELECT strftime('%Y-%m', paid_at) as month, SUM(total_cents) as total_cents
-       FROM invoices WHERE status = 'paga' AND paid_at IS NOT NULL
-       GROUP BY month ORDER BY month DESC LIMIT 12`
-    ).all();
+      `SELECT strftime('%Y-%m', paid_at) as month, SUM(total_cents) as total_cents, COUNT(*) as count
+       FROM invoices WHERE status = 'paga' AND paid_at IS NOT NULL AND paid_at >= ?
+       GROUP BY month ORDER BY month ASC`
+    )
+      .bind(`${addMonthsYm(today.slice(0, 7), -11)}-01`)
+      .all();
 
     const clientCount = await env.DB.prepare(
       `SELECT COUNT(*) as c FROM clients WHERE status = 'active'`
@@ -78,10 +161,10 @@ export async function handleAdminDashboard(request, env, origin, path) {
     const nextMonthDate = new Date(`${monthStart}T00:00:00Z`);
     nextMonthDate.setUTCMonth(nextMonthDate.getUTCMonth() + 1);
     const nextMonthStart = nextMonthDate.toISOString().slice(0, 10);
-    const meiLimitCents = Math.max(
-      0,
-      parseInt(env.MEI_ANNUAL_LIMIT_CENTS || '8100000', 10) || 8100000
-    );
+    const meiLimit = meiLimitForYear(env, year);
+    const meiLimitCents = meiLimit.limitCents;
+    const currentYm = today.slice(0, 7);
+    const recurring = await recurringSchedule(env.DB, currentYm, `${year}-12`);
 
     const nfseYear = await env.DB.prepare(
       `SELECT COUNT(*) as count, COALESCE(SUM(amount_cents), 0) as total_cents
@@ -132,6 +215,14 @@ export async function handleAdminDashboard(request, env, origin, path) {
         mei: {
           year,
           limitCents: meiLimitCents,
+          annualLimitCents: meiLimit.annualLimitCents,
+          proportional: meiLimit.proportional,
+          activeMonths: meiLimit.activeMonths,
+          firstMonth: meiLimit.firstMonth,
+          openingDate: meiLimit.openingDate,
+          currentMonth: currentYm,
+          recurringByMonth: recurring.byMonth,
+          recurringContracts: recurring.contracts,
           yearCents,
           yearCount: Number(nfseYear?.count || 0),
           monthCents: Number(nfseMonth?.total_cents || 0),
@@ -164,10 +255,11 @@ export async function handleAdminDashboard(request, env, origin, path) {
           billingEmail: r.billing_email,
         })),
         overduePagination: paginationMeta(overduePage, limit, overdueCount.total),
-        revenueByMonth: byMonth.map((r) => ({
-          month: r.month,
-          totalCents: r.total_cents,
-        })),
+        revenueByMonth: Array.from({ length: 12 }, (_, i) => {
+          const month = addMonthsYm(today.slice(0, 7), i - 11);
+          const row = byMonth.find((r) => r.month === month);
+          return { month, totalCents: Number(row?.total_cents || 0), count: Number(row?.count || 0) };
+        }),
       },
       200,
       origin
