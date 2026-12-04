@@ -30,17 +30,50 @@ function cnpjValid(raw) {
   return calc(12) === Number(c[12]) && calc(13) === Number(c[13]);
 }
 
-/** Texto da proposta: "# " vira seção, "- " vira lista, linha em branco separa parágrafos. */
+const SAMPLE_RE = /⟦([^⟧]*)⟧/g;
+
+/** Trechos ⟦assim⟧ são valores de exemplo da prévia do modelo: aparecem marcados. */
+function Rich({ text }) {
+  const value = String(text || '');
+  if (!value.includes('⟦')) return value;
+  const out = [];
+  let last = 0;
+  let m;
+  SAMPLE_RE.lastIndex = 0;
+  while ((m = SAMPLE_RE.exec(value)) !== null) {
+    if (m.index > last) out.push(value.slice(last, m.index));
+    out.push(
+      <mark key={m.index} className="pp-sample">
+        {m[1]}
+      </mark>
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < value.length) out.push(value.slice(last));
+  return out;
+}
+
+/** "Rótulo: valor" curto numa lista vira linha de tabela (ex.: Implantação: R$ 6.500,00). */
+function splitKeyValue(item) {
+  const m = String(item).match(/^([^:]{2,40}):\s+(.+)$/);
+  return m ? [m[1].trim(), m[2].trim()] : null;
+}
+
+/**
+ * Texto da proposta: "# " vira seção numerada, "- " vira lista, "> " vira destaque,
+ * linha em branco separa parágrafos. O texto antes da primeira seção é a abertura.
+ */
 export function ProposalBody({ text }) {
-  const blocks = [];
+  const sections = [{ title: null, blocks: [] }];
   let list = null;
   let para = [];
+  const current = () => sections[sections.length - 1];
   const flushPara = () => {
-    if (para.length) blocks.push({ type: 'p', text: para.join(' ') });
+    if (para.length) current().blocks.push({ type: 'p', text: para.join(' ') });
     para = [];
   };
   const flushList = () => {
-    if (list) blocks.push({ type: 'ul', items: list });
+    if (list) current().blocks.push({ type: 'ul', items: list });
     list = null;
   };
   String(text || '')
@@ -53,7 +86,11 @@ export function ProposalBody({ text }) {
       } else if (line.startsWith('# ')) {
         flushPara();
         flushList();
-        blocks.push({ type: 'h', text: line.slice(2) });
+        sections.push({ title: line.slice(2), blocks: [] });
+      } else if (line.startsWith('> ')) {
+        flushPara();
+        flushList();
+        current().blocks.push({ type: 'quote', text: line.slice(2) });
       } else if (/^[-•]\s/.test(line)) {
         flushPara();
         list = list || [];
@@ -66,21 +103,131 @@ export function ProposalBody({ text }) {
   flushPara();
   flushList();
 
+  const renderBlock = (b, i) => {
+    if (b.type === 'quote') {
+      return (
+        <blockquote key={i} className="pp-callout">
+          <Rich text={b.text} />
+        </blockquote>
+      );
+    }
+    if (b.type === 'ul') {
+      const kv = b.items.map(splitKeyValue);
+      if (kv.every(Boolean)) {
+        return (
+          <dl key={i} className="pp-kv">
+            {kv.map(([k, v], j) => (
+              <div key={j} className="pp-kv__row">
+                <dt>
+                  <Rich text={k} />
+                </dt>
+                <dd>
+                  <Rich text={v} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        );
+      }
+      return (
+        <ul key={i}>
+          {b.items.map((item, j) => (
+            <li key={j}>
+              <Rich text={item} />
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    return (
+      <p key={i}>
+        <Rich text={b.text} />
+      </p>
+    );
+  };
+
+  let n = 0;
   return (
     <div className="pp-body">
-      {blocks.map((b, i) =>
-        b.type === 'h' ? (
-          <h2 key={i}>{b.text}</h2>
-        ) : b.type === 'ul' ? (
-          <ul key={i}>
-            {b.items.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        ) : (
-          <p key={i}>{b.text}</p>
-        )
+      {sections.map((sec, si) => {
+        if (!sec.title && !sec.blocks.length) return null;
+        if (!sec.title) {
+          return (
+            <div key={si} className="pp-intro">
+              {sec.blocks.map(renderBlock)}
+            </div>
+          );
+        }
+        n += 1;
+        return (
+          <section key={si} className="pp-section">
+            <h2>
+              <span className="pp-section__num">{String(n).padStart(2, '0')}</span>
+              <span>
+                <Rich text={sec.title} />
+              </span>
+            </h2>
+            {sec.blocks.map(renderBlock)}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Capa escura da proposta (página pública e prévia do modelo). */
+export function ProposalHero({ p, logoUrl }) {
+  const who = p.prospectCompany || p.prospectName || '';
+  return (
+    <header className="pp-hero">
+      <div className="pp-hero__inner">
+        <div className="pp-hero__parties">
+          {logoUrl ? (
+            <img className="pp-hero__logo" src={logoUrl} alt={who} />
+          ) : (
+            <span className="pp-hero__initials" aria-hidden="true">
+              {who
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w[0])
+                .join('')
+                .toUpperCase()}
+            </span>
+          )}
+          <span className="pp-hero__x" aria-hidden="true">
+            ×
+          </span>
+          <span className="pp-hero__issuer">{p.issuer?.name}</span>
+        </div>
+        <p className="pp-hero__eyebrow">Proposta para {who}</p>
+        <h1 className="pp-hero__title">{p.title}</h1>
+        <p className="pp-hero__meta">
+          {p.number} · emitida em {dateBR(p.createdAt)}
+          {p.validUntil ? ` · válida até ${dateBR(p.validUntil)}` : ''}
+        </p>
+      </div>
+    </header>
+  );
+}
+
+/** Cartão de investimento; `children` recebe as ações (aceitar/recusar). */
+export function ProposalPrice({ p, children }) {
+  return (
+    <div className="pp-price">
+      <p className="pp-price__label">Investimento</p>
+      {p.recurringFeeCents ? (
+        <>
+          <p className="pp-price__value">
+            {money(p.recurringFeeCents)}
+            <small>{SUFFIX[p.recurringPeriod || 'mensal']}</small>
+          </p>
+          {p.setupFeeCents > 0 && <p className="pp-price__extra">+ {money(p.setupFeeCents)} de implantação</p>}
+        </>
+      ) : (
+        <p className="pp-price__value">{money(p.setupFeeCents)}</p>
       )}
+      {p.deliveryWeeks ? <p className="pp-price__extra">Prazo estimado: {p.deliveryWeeks} semanas</p> : null}
+      {children}
     </div>
   );
 }
@@ -169,27 +316,7 @@ export function PropostaPublica() {
     <div className="pd-page pd-page--paper">
       <DocTopbar label="Proposta comercial" right={<span className="pd-topbar__meta">{p.number}</span>} />
 
-      <header className="pp-hero">
-        <div className="pp-hero__inner">
-          <div className="pp-hero__parties">
-            {p.hasLogo ? (
-              <img className="pp-hero__logo" src={publicApi.proposalLogoUrl(token)} alt={p.prospectCompany || p.prospectName} />
-            ) : (
-              <span className="pp-hero__initials" aria-hidden="true">
-                {(p.prospectCompany || p.prospectName).split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-              </span>
-            )}
-            <span className="pp-hero__x" aria-hidden="true">×</span>
-            <span className="pp-hero__issuer">{p.issuer.name}</span>
-          </div>
-          <p className="pp-hero__eyebrow">Proposta para {p.prospectCompany || p.prospectName}</p>
-          <h1 className="pp-hero__title">{p.title}</h1>
-          <p className="pp-hero__meta">
-            {p.number} · emitida em {dateBR(p.createdAt)}
-            {p.validUntil ? ` · válida até ${dateBR(p.validUntil)}` : ''}
-          </p>
-        </div>
-      </header>
+      <ProposalHero p={p} logoUrl={p.hasLogo ? publicApi.proposalLogoUrl(token) : null} />
 
       <main className="pp-main">
         {mode === 'accepted' && (
@@ -226,21 +353,7 @@ export function PropostaPublica() {
           </article>
 
           <aside className="pp-side">
-            <div className="pp-price">
-              <p className="pp-price__label">Investimento</p>
-              {p.recurringFeeCents ? (
-                <>
-                  <p className="pp-price__value">
-                    {money(p.recurringFeeCents)}
-                    <small>{SUFFIX[p.recurringPeriod || 'mensal']}</small>
-                  </p>
-                  {p.setupFeeCents > 0 && <p className="pp-price__extra">+ {money(p.setupFeeCents)} de implantação</p>}
-                </>
-              ) : (
-                <p className="pp-price__value">{money(p.setupFeeCents)}</p>
-              )}
-              {p.deliveryWeeks && <p className="pp-price__extra">Prazo estimado: {p.deliveryWeeks} semanas</p>}
-
+            <ProposalPrice p={p}>
               {open && mode === 'view' && (
                 <div className="pp-price__actions">
                   <button type="button" className="pd-btn pd-btn--solid pd-btn--block" onClick={() => setMode('accept')}>
@@ -251,7 +364,7 @@ export function PropostaPublica() {
                   </button>
                 </div>
               )}
-            </div>
+            </ProposalPrice>
 
             {mode === 'accept' && (
               <form className="pd-card pp-form" onSubmit={accept}>

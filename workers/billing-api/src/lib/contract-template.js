@@ -159,10 +159,11 @@ export function buildPartiesClauseHtml(vars = {}, env = {}) {
 
   return `
     <section class="contract-clause contract-parties-clause">
-      <h2 class="contract-heading">CLÁUSULA 1ª — DAS PARTES</h2>
+      <h2 class="contract-heading"><span class="contract-heading__num">Cláusula 1ª</span><span class="contract-heading__title">Das partes</span></h2>
       <p class="contract-paragraph">Pelo presente instrumento particular, as partes abaixo qualificadas têm entre si justo e contratado o seguinte.</p>
+      <div class="contract-parties">
       <div class="contract-party">
-        <h3 class="contract-party__title">1.1. CONTRATADA</h3>
+        <h3 class="contract-party__title"><span>1.1</span> Contratada</h3>
         <p class="contract-party__line"><strong>Nome empresarial:</strong> ${escapeHtml(issuer.issuerLegalName)}</p>
         <p class="contract-party__line"><strong>Nome civil:</strong> ${escapeHtml(issuer.issuerCivilName)}</p>
         <p class="contract-party__line"><strong>CNPJ:</strong> ${escapeHtml(issuer.issuerCnpj)}</p>
@@ -172,10 +173,10 @@ export function buildPartiesClauseHtml(vars = {}, env = {}) {
         <p class="contract-party__line"><strong>E-mail:</strong> ${escapeHtml(issuer.issuerEmail)}</p>
         <p class="contract-party__line"><strong>Site:</strong> ${escapeHtml(issuer.issuerSite)}</p>
         <p class="contract-party__line"><strong>Cidade / UF:</strong> ${escapeHtml(issuer.issuerCityUf)}</p>
-        <p class="contract-paragraph">doravante denominada simplesmente CONTRATADA.</p>
+        <p class="contract-party__role">doravante denominada simplesmente CONTRATADA.</p>
       </div>
       <div class="contract-party">
-        <h3 class="contract-party__title">1.2. CONTRATANTE</h3>
+        <h3 class="contract-party__title"><span>1.2</span> Contratante</h3>
         <p class="contract-party__line"><strong>Razão social:</strong> ${clientName}</p>
         ${clientTrade}
         <p class="contract-party__line"><strong>CNPJ:</strong> ${clientCnpj}</p>
@@ -189,7 +190,8 @@ export function buildPartiesClauseHtml(vars = {}, env = {}) {
         <p class="contract-party__line"><strong>E-mail para comunicações:</strong> ${clientEmail}</p>
         ${clientPhone ? `<p class="contract-party__line"><strong>Telefone:</strong> ${clientPhone}</p>` : ''}
         ${repName}${repCpf}${repRole}
-        <p class="contract-paragraph">doravante denominada simplesmente CONTRATANTE.</p>
+        <p class="contract-party__role">doravante denominada simplesmente CONTRATANTE.</p>
+      </div>
       </div>
       <p class="contract-paragraph"><strong>1.3.</strong> CONTRATADA e CONTRATANTE são doravante denominadas, em conjunto, Partes e, individualmente, Parte.</p>
     </section>
@@ -580,7 +582,7 @@ function renderSignaturesBlock(raw) {
 
   return `
     <section class="contract-signatures">
-      <h2 class="contract-heading">Assinaturas</h2>
+      <h2 class="contract-heading"><span class="contract-heading__title">Assinaturas</span></h2>
       <div class="contract-signatures__grid">
         ${partyHtml.join('')}
       </div>
@@ -620,15 +622,16 @@ export function standardSignaturesHtml(vars = {}, env = {}, mode = 'digital') {
         <div class="contract-sign-details">
           ${lines.map((line) => `<p class="contract-sign-meta">${escapeHtml(line)}</p>`).join('')}
         </div>
-        <p class="contract-sign-meta" style="margin-top:10px;font-style:italic;color:#6b6b6b;">
-          Assinatura eletrônica: ver o registro de assinaturas ao final deste documento.
+        <p class="contract-sign-note">
+          <span class="contract-sign-seal" aria-hidden="true"></span>
+          Assinatura eletrônica · registro ao final do documento
         </p>
       </div>`;
 
   return `
     <section class="contract-signatures">
-      <h2 class="contract-heading">Assinaturas</h2>
-      <p class="contract-sign-meta" style="margin:0 0 14px;">
+      <h2 class="contract-heading"><span class="contract-heading__title">Assinaturas</span></h2>
+      <p class="contract-sign-intro">
         As partes assinam este contrato eletronicamente, nos termos da Medida Provisória nº 2.200-2/2001, art. 10, § 2º,
         e da Lei nº 14.063/2020, reconhecendo o meio de comprovação de autoria e integridade utilizado.
       </p>
@@ -637,6 +640,36 @@ export function standardSignaturesHtml(vars = {}, env = {}, mode = 'digital') {
         ${party('CONTRATANTE', contratante)}
       </div>
     </section>`;
+}
+
+/** "CLÁUSULA 2ª — DO OBJETO" → número e título separados, para o layout editorial. */
+function clauseHeadingHtml(rawLine) {
+  const line = String(rawLine || '').trim();
+  const m = line.match(/^((?:CL[ÁA]USULA|ANEXO|PRE[ÂA]MBULO)(?:\s+[^\s—–-]+)?)\s*[—–-]\s*(.+)$/i);
+  if (!m) {
+    const plain = line === line.toUpperCase() ? line.charAt(0) + line.slice(1).toLowerCase() : line;
+    return `<h2 class="contract-heading"><span class="contract-heading__title">${plain}</span></h2>`;
+  }
+  const title = m[2].trim();
+  const pretty = title === title.toUpperCase() ? title.charAt(0) + title.slice(1).toLowerCase() : title;
+  const num = m[1].trim();
+  const prettyNum = num === num.toUpperCase() ? num.charAt(0) + num.slice(1).toLowerCase() : num;
+  return `<h2 class="contract-heading"><span class="contract-heading__num">${prettyNum}</span><span class="contract-heading__title">${pretty}</span></h2>`;
+}
+
+/** Cada linha vira um parágrafo; "3.1." ganha destaque de numeração. */
+function clauseParagraphsHtml(escapedText) {
+  return String(escapedText || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(\d+(?:\.\d+)+\.?)\s+(.*)$/);
+      if (m) return `<p class="contract-paragraph contract-paragraph--item"><span class="contract-item-num">${m[1]}</span> ${m[2]}</p>`;
+      if (/^[-•]\s+/.test(l)) return `<p class="contract-paragraph contract-paragraph--bullet">${l.replace(/^[-•]\s+/, '')}</p>`;
+      return `<p class="contract-paragraph">${l}</p>`;
+    })
+    .join('\n');
 }
 
 function renderTextBlocks(text) {
@@ -682,7 +715,7 @@ function renderTextBlocks(text) {
         .trim();
       parts.push(`
         <section class="contract-locale">
-          <h2 class="contract-heading">${firstLine}</h2>
+          <p class="contract-locale__label">Local e data</p>
           ${rest ? `<p class="contract-locale__date">${rest.replace(/\n/g, '<br />')}</p>` : ''}
         </section>
       `);
@@ -692,16 +725,14 @@ function renderTextBlocks(text) {
     if (/^(CLÁUSULA|CLAUSULA|PREÂMBULO|PREAMBULO|ANEXO)\b/i.test(firstLine)) {
       closeClause();
       parts.push('<section class="contract-clause">');
-      parts.push(`<h2 class="contract-heading">${firstLine}</h2>`);
+      parts.push(clauseHeadingHtml(firstLine));
       const rest = block
         .replace(/<br \/>/g, '\n')
         .split('\n')
         .slice(1)
         .join('\n')
         .trim();
-      if (rest) {
-        parts.push(`<p class="contract-paragraph">${rest.replace(/\n/g, '<br />')}</p>`);
-      }
+      if (rest) parts.push(clauseParagraphsHtml(rest));
       clauseOpen = true;
       continue;
     }
@@ -710,7 +741,7 @@ function renderTextBlocks(text) {
       parts.push('<section class="contract-clause">');
       clauseOpen = true;
     }
-    parts.push(`<p class="contract-paragraph">${withBreaks}</p>`);
+    parts.push(clauseParagraphsHtml(block.replace(/<br \/>/g, '\n')));
   }
 
   closeClause();
@@ -765,6 +796,17 @@ export async function buildContractDocumentHtml({
     ? bodyHtml
     : plainTextToContractHtml(bodyHtml);
 
+  // Título (e a linha de validade logo abaixo) abrem o documento, antes da qualificação das partes.
+  let lead = '';
+  let rest = content;
+  const leadMatch = String(content).match(
+    /^\s*<div class="contract-content">\s*(<h1 class="contract-doc-title">[\s\S]*?<\/h1>)\s*(<p class="contract-eyebrow">[\s\S]*?<\/p>)?/
+  );
+  if (leadMatch) {
+    lead = `${leadMatch[1]}${leadMatch[2] || ''}`;
+    rest = `<div class="contract-content">${String(content).slice(leadMatch[0].length)}`;
+  }
+
   const contractDate =
     vars.contractDateFormatted || formatDateDisplay(vars.contractDate) || '';
   const showRectified = Boolean(isRectified) || Number(revision) > 0;
@@ -800,9 +842,11 @@ export async function buildContractDocumentHtml({
     </header>
 
     <main class="contract-body">
+      ${lead}
+
       ${buildPartiesClauseHtml(vars, env)}
 
-      ${content}
+      ${rest}
 
       ${standardSignaturesHtml(vars, env, signatureMode)}
     </main>

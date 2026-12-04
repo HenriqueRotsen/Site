@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { TemplateVariablesModal, QUICK_VARIABLES } from './TemplateVariablesModal';
+import { TemplatePreview } from './TemplatePreview';
 import {
   renameKeyInBody,
   stripKeyFromBody,
@@ -27,7 +28,20 @@ const BLOCK_SHORTCUTS = [
 const PROPOSAL_SHORTCUTS = [
   { id: 'section', label: 'Seção', snippet: '# Título da seção\n' },
   { id: 'list', label: 'Lista', snippet: '- Item\n- Outro item\n' },
+  { id: 'values', label: 'Tabela de valores', snippet: '- Implantação: {{setupFee}}\n- Mensalidade: {{recurringFee}}\n' },
+  { id: 'quote', label: 'Destaque', snippet: '> Frase em destaque\n' },
 ];
+
+const VIEW_MODES = [
+  ['edit', 'Escrever'],
+  ['split', 'Lado a lado'],
+  ['preview', 'Prévia'],
+];
+
+function initialViewMode() {
+  if (typeof window === 'undefined') return 'edit';
+  return window.matchMedia('(min-width: 1280px)').matches ? 'split' : 'edit';
+}
 
 export const PROPOSAL_AUTO_FIELDS = [
   ['prospectName', 'Nome do contato'],
@@ -84,6 +98,7 @@ export function ContractTemplateForm({
 }) {
   const bodyRef = useRef(null);
   const [varsOpen, setVarsOpen] = useState(false);
+  const [viewMode, setViewMode] = useState(initialViewMode);
 
   const applyBody = (nextBody, variables = form.variables) => {
     setForm((prev) => ({
@@ -227,8 +242,22 @@ export function ContractTemplateForm({
       </section>
 
       <section className="nfse-card">
-        <header className="nfse-card__header">
+        <header className="nfse-card__header tpl-text-header">
           <h3>Texto do modelo</h3>
+          <div className="tpl-view-toggle" role="tablist" aria-label="Modo de visualização">
+            {VIEW_MODES.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === key}
+                className={`tpl-view-toggle__btn tpl-view-toggle__btn--${key}${viewMode === key ? ' is-active' : ''}`}
+                onClick={() => setViewMode(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </header>
         <div className="nfse-card__body">
           <div className="tpl-block-shortcuts">
@@ -296,15 +325,26 @@ export function ContractTemplateForm({
               onClose={() => setVarsOpen(false)}
             />
           )}
-          <div className="admin-field">
-            <textarea
-              ref={bodyRef}
-              rows={24}
-              value={form.bodyTemplate}
-              onChange={onBodyChange}
-              required
-              placeholder="Escreva o texto ou use os atalhos acima"
-            />
+          <div className={`tpl-workspace tpl-workspace--${viewMode}`}>
+            <div className="admin-field tpl-workspace__editor">
+              <textarea
+                ref={bodyRef}
+                rows={24}
+                value={form.bodyTemplate}
+                onChange={onBodyChange}
+                required
+                placeholder="Escreva o texto ou use os atalhos acima"
+              />
+            </div>
+            {viewMode !== 'edit' && (
+              <div className="tpl-workspace__preview">
+                <TemplatePreview
+                  kind={form.kind === 'proposta' ? 'proposta' : 'contrato'}
+                  bodyTemplate={form.bodyTemplate}
+                  variables={form.variables}
+                />
+              </div>
+            )}
           </div>
         </div>
       </section>

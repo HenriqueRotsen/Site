@@ -1,9 +1,15 @@
-import { json, readJson } from '../lib/http.js';
+import { json, readJson, corsHeaders } from '../lib/http.js';
 import { uuid, nowIso } from '../lib/crypto.js';
 import { requireAdmin } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
 import { multiProductSeed, genericServicesSeed, BUILTIN_TEMPLATE_IDS } from '../lib/contract-templates-seed.js';
-import { isSystemPartyVariable } from '../lib/contract-template.js';
+import {
+  isSystemPartyVariable,
+  mergeContractBody,
+  buildContractDocumentHtml,
+} from '../lib/contract-template.js';
+import { resolveIssuer, issuerAsEnv } from '../lib/issuer.js';
+import { proposalVariables, renderProposalBody } from '../lib/proposals.js';
 import { PROPOSAL_TEMPLATE_SEEDS, PROPOSAL_SYSTEM_KEYS } from '../lib/proposal-templates-seed.js';
 
 /** Cria os modelos de proposta padrão uma única vez (nunca sobrescreve). */
@@ -147,12 +153,130 @@ function normalizePayload(body = {}) {
   };
 }
 
+const SAMPLE_OPEN = '\u27e6';
+const SAMPLE_CLOSE = '\u27e7';
+
+/** Variáveis próprias do modelo: usa o valor padrão ou mostra o nome do campo, marcado na prévia. */
+function sampleCustomValues(variables) {
+  const out = {};
+  for (const v of parseVariables(variables).slice(0, 200)) {
+    const key = String(v?.key || '');
+    if (!/^[a-zA-Z0-9_]+$/.test(key)) continue;
+    const label = String(v.defaultValue || v.label || key).slice(0, 200);
+    out[key] = `${SAMPLE_OPEN}${label}${SAMPLE_CLOSE}`;
+  }
+  return out;
+}
+
+function markSamples(html) {
+  return String(html).replace(
+    new RegExp(`${SAMPLE_OPEN}([^${SAMPLE_CLOSE}]*)${SAMPLE_CLOSE}`, 'g'),
+    '<mark class="tpl-sample">$1</mark>'
+  );
+}
+
+const SAMPLE_MARK_CSS =
+  '<style>.tpl-sample{background:#f3ead8;color:#5c4a2a;border-radius:3px;padding:0 3px;box-shadow:inset 0 -1px 0 #c9b48a}</style>';
+
+function sampleDate(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Prévia do modelo com dados de exemplo — o modelo não precisa estar salvo. */
+async function templatePreview(env, body) {
+  const kind = body?.kind === 'proposta' ? 'proposta' : 'contrato';
+  const template = String(body?.bodyTemplate || '').slice(0, 200000);
+  const custom = sampleCustomValues(body?.variables);
+  const issuer = await resolveIssuer(env, env.DB);
+
+  if (kind === 'proposta') {
+    const pseudo = {
+      number: 'P-0000-001',
+      prospect_name: 'Mariana Costa',
+      prospect_company: 'Studio Aurora',
+      created_at: new Date().toISOString(),
+      valid_until: sampleDate(15),
+      setup_fee_cents: 650000,
+      recurring_fee_cents: 89000,
+      recurring_period: 'mensal',
+      title: 'Sistema sob medida',
+    };
+    const service = {
+      name: 'Sistema sob medida',
+      description: 'Plataforma web feita para o processo da sua empresa, com acesso seguro por perfil.',
+      deliverables: 'Levantamento de requisitos\nProtótipo navegável\nDesenvolvimento e testes\nTreinamento da equipe',
+      delivery_weeks: 8,
+    };
+    const vars = proposalVariables({ proposal: pseudo, service, issuer, custom });
+    const bodyText = renderProposalBody(template, vars);
+    return {
+      kind,
+      proposal: {
+        number: pseudo.number,
+        title: pseudo.title,
+        prospectName: pseudo.prospect_name,
+        prospectCompany: pseudo.prospect_company,
+        createdAt: pseudo.created_at,
+        validUntil: pseudo.valid_until,
+        setupFeeCents: pseudo.setup_fee_cents,
+        recurringFeeCents: pseudo.recurring_fee_cents,
+        recurringPeriod: pseudo.recurring_period,
+        deliveryWeeks: service.delivery_weeks,
+        bodyText,
+        issuer: { name: issuer?.name || 'Henrique Rotsen', email: issuer?.email || 'contato@henriquerotsen.com.br' },
+      },
+    };
+  }
+
+  const issuerEnv = issuerAsEnv(issuer, env);
+  const sample = {
+    ...custom,
+    clientLegalName: 'STUDIO AURORA DESIGN LTDA',
+    clientTradeName: 'Studio Aurora',
+    clientCnpj: '12.345.678/0001-90',
+    clientAddress: 'Av. Afonso Pena, 1500, sala 801 - Centro',
+    clientZip: '30130-005',
+    clientCityUf: 'Belo Horizonte / MG',
+    clientEmail: 'financeiro@studioaurora.com.br',
+    clientPhone: '(31) 99999-0000',
+    clientRepresentativeName: 'Mariana Costa',
+    clientRepresentativeCpf: '123.456.789-09',
+    clientRepresentativeRole: 'Sócia administradora',
+    scope: 'Desenvolvimento, implantação e suporte de sistema web sob medida.',
+    implementationFeeCents: 650000,
+    subscriptionFeeCents: 89000,
+    contractDate: sampleDate(0),
+    startDate: sampleDate(0),
+    durationMonths: 12,
+    paymentDay: 10,
+  };
+  const merged = mergeContractBody(template, sample, issuerEnv);
+  const html = await buildContractDocumentHtml({
+    bodyHtml: merged.bodyHtml,
+    number: 'C-0000-001',
+    env: issuerEnv,
+    vars: merged.vars,
+    signatureMode: 'digital',
+  });
+  return { kind, html: markSamples(html).replace('</head>', `${SAMPLE_MARK_CSS}</head>`) };
+}
+
 export async function handleAdminContractTemplates(request, env, origin, path) {
   if (!path.startsWith('/admin/contract-templates')) return null;
 
   const session = await requireAdmin(env.DB, request);
   if (!session) return json({ error: 'Não autenticado.' }, 401, origin);
   const ip = request.headers.get('CF-Connecting-IP') || '';
+
+  if (path === '/admin/contract-templates/preview' && request.method === 'POST') {
+    const result = await templatePreview(env, (await readJson(request)) || {});
+    if (result.kind === 'proposta') return json(result, 200, origin);
+    return new Response(result.html, {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...corsHeaders(origin) },
+    });
+  }
 
   await ensureBuiltinTemplates(env.DB, env);
   await ensureProposalTemplates(env.DB);

@@ -38,10 +38,10 @@ export async function renderPdfFromHtml(env, html) {
     return renderPdfViaLocalServer(env.PDF_RENDER_URL, html);
   }
 
-  const localPdf = await tryLocalDevPdf(html);
-  if (localPdf) return localPdf;
-
+  // O servidor PDF local só existe em desenvolvimento; em produção vai direto ao Browser Rendering.
   if (env?.DEV_BOOTSTRAP_ADMIN === 'true') {
+    const localPdf = await tryLocalDevPdf(html);
+    if (localPdf) return localPdf;
     throw new Error(
       'Servidor PDF local não está rodando. Em outro terminal, execute: npm run dev:pdf (em workers/billing-api).'
     );
