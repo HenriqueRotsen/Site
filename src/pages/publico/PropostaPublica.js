@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { publicApi } from '../../api/billing';
 import { DocTopbar } from './AssinarContrato';
+import { OtpInput } from '../area-restrita/OtpInput';
 import '../../styles/PublicDocs.css';
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -241,6 +242,8 @@ export function PropostaPublica() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [codeSent, setCodeSent] = useState(null);
+  const [code, setCode] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -284,12 +287,28 @@ export function PropostaPublica() {
   const open = ['enviada', 'visualizada'].includes(p.status);
   const canAccept = form.name.trim().split(/\s+/).length >= 2 && form.legalName.trim() && cnpjValid(form.cnpj) && form.accepted;
 
-  const accept = async (e) => {
-    e.preventDefault();
+  const sendCode = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      const res = await publicApi.requestProposalCode(token);
+      setCodeSent(res.emailMasked || 'seu e-mail');
+      if (res.devCode) setCode(String(res.devCode));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const accept = async (e, override) => {
+    if (e?.preventDefault) e.preventDefault();
+    const value = String(override ?? code);
+    if (value.length !== 6 || busy) return;
     setBusy(true);
     setError('');
     try {
-      await publicApi.acceptProposal(token, form);
+      await publicApi.acceptProposal(token, { ...form, code: value });
       setMode('accepted');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -395,9 +414,39 @@ export function PropostaPublica() {
                   <input type="checkbox" checked={form.accepted} onChange={(e) => setForm({ ...form, accepted: e.target.checked })} />
                   <span>Li a proposta e aceito as condições, incluindo valores e prazos.</span>
                 </label>
+                <div className="pp-code">
+                  <strong>Confirme pelo e-mail</strong>
+                  {!codeSent ? (
+                    <>
+                      <p className="pd-muted pd-small">
+                        Para sua segurança, enviaremos um código de 6 dígitos para {p.prospectEmailMasked || 'o e-mail que recebeu a proposta'}.
+                      </p>
+                      <button type="button" className="pd-btn pd-btn--ghost pd-btn--block" onClick={sendCode} disabled={!canAccept || busy}>
+                        {busy ? 'Enviando…' : 'Enviar código'}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="pd-muted pd-small">Código enviado para {codeSent}.</p>
+                      <OtpInput
+                        id="proposal-otp"
+                        value={code}
+                        onChange={(next) => {
+                          setCode(next);
+                          if (next.length === 6) accept(null, next);
+                        }}
+                        autoFocus
+                        disabled={busy}
+                      />
+                      <button type="button" className="pd-linkbtn" onClick={sendCode} disabled={busy}>
+                        Reenviar código
+                      </button>
+                    </>
+                  )}
+                </div>
                 {error && <p className="pd-alert">{error}</p>}
-                <button type="submit" className="pd-btn pd-btn--solid pd-btn--block" disabled={!canAccept || busy}>
-                  {busy ? 'Enviando…' : 'Confirmar aceite'}
+                <button type="submit" className="pd-btn pd-btn--solid pd-btn--block" disabled={!canAccept || !codeSent || code.length !== 6 || busy}>
+                  {busy ? 'Confirmando…' : 'Confirmar aceite'}
                 </button>
                 <button type="button" className="pd-linkbtn" onClick={() => setMode('view')}>
                   Voltar

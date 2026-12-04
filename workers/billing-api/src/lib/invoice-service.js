@@ -4,22 +4,14 @@ import { uuid, nowIso } from './crypto.js';
 import { audit } from './audit.js';
 import { generateInvoicePdf, sha256Bytes } from './pdf.js';
 import { buildInvoiceHtml } from './invoice-template.js';
+import { uniqueDocNumber } from './doc-number.js';
 import { deliverEmail, invoiceEmailHtml, formatBRL, formatDateBR, ownerCopyEmails, mergeCcEmails } from './email.js';
 import { invoicePdfFilename } from './invoice-files.js';
 import { resolveIssuer, issuerForInvoice } from './issuer.js';
 import { buildPixPayload, cityFromCityUf } from './pix.js';
 
 export async function nextInvoiceNumber(db) {
-  const year = new Date().getFullYear();
-  const row = await db.prepare('SELECT last_number FROM invoice_sequences WHERE year = ?').bind(year).first();
-  let next = 1;
-  if (row) {
-    next = row.last_number + 1;
-    await db.prepare('UPDATE invoice_sequences SET last_number = ? WHERE year = ?').bind(next, year).run();
-  } else {
-    await db.prepare('INSERT INTO invoice_sequences (year, last_number) VALUES (?, ?)').bind(year, next).run();
-  }
-  return `NF-${year}-${String(next).padStart(4, '0')}`;
+  return uniqueDocNumber(db, 'invoices', 'NF');
 }
 
 export async function loadInvoice(db, id) {

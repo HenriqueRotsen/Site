@@ -11,6 +11,7 @@ import {
   formatBRL,
   ownerCopyEmails,
   mergeCcEmails,
+  ownerSentCopyEmailHtml,
   deliverEmail,
   isDevMail,
 } from '../lib/email.js';
@@ -38,6 +39,7 @@ import {
   issuerDefaults,
 } from '../lib/contract-template.js';
 import { resolveIssuer, issuerAsEnv } from '../lib/issuer.js';
+import { uniqueDocNumber } from '../lib/doc-number.js';
 
 const CONTRACT_CONTACT_EMAIL = 'contato@henriquerotsen.com.br';
 
@@ -183,22 +185,7 @@ function pdfResponse(bytes, filename, origin, inline = false) {
 }
 
 async function nextContractNumber(db) {
-  const year = new Date().getFullYear();
-  const row = await db.prepare('SELECT last_number FROM contract_sequences WHERE year = ?').bind(year).first();
-  const next = (row?.last_number || 0) + 1;
-  if (row) {
-    await db.prepare('UPDATE contract_sequences SET last_number = ? WHERE year = ?').bind(next, year).run();
-  } else {
-    await db.prepare('INSERT INTO contract_sequences (year, last_number) VALUES (?, ?)').bind(year, next).run();
-  }
-  return `${next}/${year}`;
-}
-
-async function peekNextContractNumber(db) {
-  const year = new Date().getFullYear();
-  const row = await db.prepare('SELECT last_number FROM contract_sequences WHERE year = ?').bind(year).first();
-  const next = (row?.last_number || 0) + 1;
-  return `${next}/${year}`;
+  return uniqueDocNumber(db, 'contracts', 'CT');
 }
 
 function reaisToCents(value) {
@@ -374,7 +361,10 @@ async function prepareSignature(env, { request, documentHtml, contractId, number
 
 async function sendSignatureRequest(env, { to, cc = [], clientName, number, token, issuerName, pdfBytes, filename, isRectified }) {
   const toNorm = String(to || '').trim().toLowerCase();
-  const ccList = mergeCcEmails(toNorm, cc, ownerCopyEmails(env));
+  // O link de assinatura vai só para o cliente (e quem ele indicou em cópia); o dono recebe
+  // uma cópia separada, sem o link. Mesmo com o link, assinar exige o código enviado a `to`.
+  const owners = ownerCopyEmails(env);
+  const ccList = mergeCcEmails(toNorm, cc).filter((e) => !owners.includes(e));
   await deliverEmail(env, {
     from: contractFromAddress(env),
     to: toNorm,
@@ -391,6 +381,25 @@ async function sendSignatureRequest(env, { to, cc = [], clientName, number, toke
     }),
     attachments: [{ filename, content: bytesToBase64(pdfBytes) }],
   });
+  const ownerTo = owners.filter((e) => e !== toNorm);
+  if (ownerTo.length) {
+    await deliverEmail(env, {
+      from: contractFromAddress(env),
+      to: ownerTo[0],
+      cc: ownerTo.length > 1 ? ownerTo.slice(1) : undefined,
+      subject: `Cópia: contrato ${number}${isRectified ? ' (retificado)' : ''} enviado para assinatura de ${clientName}`,
+      html: ownerSentCopyEmailHtml({
+        kind: 'contrato',
+        number,
+        title: `Contrato ${number}`,
+        recipient: toNorm,
+        adminUrl: `${String(env.SITE_URL || 'https://henriquerotsen.com.br').replace(/\/$/, '')}/#/area-restrita/admin`,
+        siteUrl: env.SITE_URL,
+        extraLines: [clientName],
+      }),
+      attachments: [{ filename, content: bytesToBase64(pdfBytes) }],
+    });
+  }
 }
 
 export async function handleAdminContracts(request, env, origin, path) {
@@ -432,7 +441,7 @@ export async function handleAdminContracts(request, env, origin, path) {
     const issuerEnv = await contractIssuerEnv(env);
     const resolved = resolveBody(input, issuerEnv, templateBody);
     const previewNumber =
-      String(body?.number || '').trim() || (await peekNextContractNumber(env.DB));
+      String(body?.number || '').trim() || 'CT-PRÉVIA';
     const html = await buildContractDocumentHtml({
       bodyHtml: resolved.bodyHtml,
       number: previewNumber,

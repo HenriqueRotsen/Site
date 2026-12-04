@@ -283,6 +283,8 @@ export const publicApi = {
   verify: (code) => request(`/public/verify?code=${encodeURIComponent(code)}`),
   getProposal: (token) => request(`/public/proposals/${token}`),
   proposalLogoUrl: (token) => `${API_URL}/public/proposals/${token}/logo`,
+  requestProposalCode: (token) =>
+    request(`/public/proposals/${token}/code`, { method: 'POST', body: '{}' }),
   acceptProposal: (token, payload) =>
     request(`/public/proposals/${token}/accept`, { method: 'POST', body: JSON.stringify(payload) }),
   declineProposal: (token, payload) =>

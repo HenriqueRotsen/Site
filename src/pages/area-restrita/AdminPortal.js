@@ -1929,7 +1929,7 @@ export function AdminPortal() {
             subtitle={
               rectifyingContract
                 ? 'O número permanece o mesmo. O documento será marcado como retificado.'
-                : 'Número automático (1/2026, 2/2026…). Selecione um modelo, preencha e envie.'
+                : 'Número automático e aleatório (ex.: CT-7K4Q-M2XD), que não revela quantos contratos já foram emitidos. Selecione um modelo, preencha e envie.'
             }
           />
           <div className="admin-panel admin-panel--nfse-form" style={{ padding: 20 }}>

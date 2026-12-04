@@ -1,5 +1,6 @@
 // Propostas comerciais: preenchimento, visão pública e conversão em cliente + rascunho de contrato.
 import { uuid, nowIso } from './crypto.js';
+import { uniqueDocNumber } from './doc-number.js';
 import { formatBRL, formatDateBR } from './email.js';
 import { fillTemplate } from './contract-template.js';
 import { validateCnpj, cnpjHash, normalizeCnpj, cnpjLast4, formatCnpj } from './cnpj.js';
@@ -9,12 +10,7 @@ export const PERIOD_SUFFIX = { mensal: '/mês', trimestral: '/trimestre', semest
 export const PERIOD_LABEL = { mensal: 'mensal', trimestral: 'trimestral', semestral: 'semestral', anual: 'anual' };
 
 export async function nextProposalNumber(db) {
-  const year = new Date().getFullYear();
-  const row = await db.prepare('SELECT last_number FROM proposal_sequences WHERE year = ?').bind(year).first();
-  const next = (row?.last_number || 0) + 1;
-  if (row) await db.prepare('UPDATE proposal_sequences SET last_number = ? WHERE year = ?').bind(next, year).run();
-  else await db.prepare('INSERT INTO proposal_sequences (year, last_number) VALUES (?, ?)').bind(year, next).run();
-  return `P-${year}-${String(next).padStart(3, '0')}`;
+  return uniqueDocNumber(db, 'proposals', 'PR');
 }
 
 export function priceLines({ setupFeeCents, recurringFeeCents, recurringPeriod }) {
