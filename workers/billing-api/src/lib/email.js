@@ -1,3 +1,5 @@
+import { isEmail } from './validate.js';
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -100,7 +102,6 @@ export async function sendEmail(apiKey, { from, to, cc, replyTo, subject, html, 
   return response.json();
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Sempre inclui o dono em cópia nos envios (contratos, faturas, lembretes). */
 export function ownerCopyEmails(env = {}) {
@@ -117,7 +118,7 @@ export function ownerCopyEmails(env = {}) {
       candidates
         .flatMap((value) => String(value || '').split(/[,;\n]+/))
         .map((e) => e.trim().toLowerCase())
-        .filter((e) => EMAIL_RE.test(e))
+        .filter((e) => isEmail(e))
     ),
   ];
 }
@@ -133,7 +134,7 @@ export function mergeCcEmails(to, ...lists) {
       const email = String(item || '')
         .trim()
         .toLowerCase();
-      if (EMAIL_RE.test(email) && email !== toNorm && !merged.includes(email)) {
+      if (isEmail(email) && email !== toNorm && !merged.includes(email)) {
         merged.push(email);
       }
     }

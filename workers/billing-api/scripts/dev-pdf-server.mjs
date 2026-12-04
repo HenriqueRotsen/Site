@@ -43,7 +43,7 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       console.error('dev-pdf-server error:', err);
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(String(err?.message || err));
+      res.end('Falha ao gerar o PDF. Veja o terminal do dev-pdf-server.');
     }
     return;
   }

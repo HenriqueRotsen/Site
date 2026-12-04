@@ -5,7 +5,16 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:3000',
 ];
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Validação de e-mail em tempo linear (evita ReDoS). */
+function isEmail(value) {
+  const email = String(value || '');
+  if (!email || email.length > 254 || /\s/.test(email)) return false;
+  const at = email.indexOf('@');
+  if (at < 1 || at !== email.lastIndexOf('@')) return false;
+  const domain = email.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1 && !domain.startsWith('.') && !domain.includes('..');
+}
 
 const COPY = {
   pt: {
@@ -202,7 +211,7 @@ export default {
     if (!name || name.length > 120) {
       return json({ error: 'Invalid name' }, 400, origin);
     }
-    if (!email || !EMAIL_RE.test(email) || email.length > 200) {
+    if (!email || !isEmail(email) || email.length > 200) {
       return json({ error: 'Invalid email' }, 400, origin);
     }
     if (!message || message.length > 5000) {
@@ -288,9 +297,9 @@ export default {
 
       return json({ ok: true }, 200, origin);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      console.error('contact-api error:', detail);
-      return json({ error: 'Failed to send email', detail }, 502, origin);
+      // Detalhes do erro ficam só no log do servidor; o visitante recebe uma mensagem genérica.
+      console.error('contact-api error:', error instanceof Error ? error.message : String(error));
+      return json({ error: 'Failed to send email' }, 502, origin);
     }
   },
 };

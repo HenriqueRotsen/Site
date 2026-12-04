@@ -1,4 +1,5 @@
 import { json, readJson, corsHeaders } from '../lib/http.js';
+import { isEmail } from '../lib/validate.js';
 import { uuid, nowIso, randomToken, sha256Hex } from '../lib/crypto.js';
 import { requireAdmin } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
@@ -7,7 +8,6 @@ import { resolveIssuer } from '../lib/issuer.js';
 import { nextProposalNumber, proposalVariables, renderProposalBody, proposalDto, priceLines } from '../lib/proposals.js';
 import { siteBase } from '../lib/signature.js';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LOGO_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 const MAX_LOGO_BYTES = 1.5 * 1024 * 1024;
 
@@ -148,7 +148,7 @@ export async function handleAdminProposals(request, env, origin, path) {
       const input = parseInput((await readJson(request)) || {});
       if (!input.templateId) return json({ error: 'Escolha um modelo de proposta.' }, 400, origin);
       if (!input.prospectName) return json({ error: 'Informe o nome do contato.' }, 400, origin);
-      if (!EMAIL_RE.test(input.prospectEmail)) return json({ error: 'E-mail do contato inválido.' }, 400, origin);
+      if (!isEmail(input.prospectEmail)) return json({ error: 'E-mail do contato inválido.' }, 400, origin);
       if (!input.setupFeeCents && !input.recurringFeeCents) return json({ error: 'Informe o valor da proposta.' }, 400, origin);
 
       const id = uuid();

@@ -4,11 +4,9 @@ import '../styles/Contato.css';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Reveal from '../components/Reveal';
-import { CONTACT_EMAIL, WHATSAPP_DISPLAY, whatsappLink } from '../config/contact';
+import { CONTACT_EMAIL, WHATSAPP_DISPLAY, whatsappLink, apiUrl } from '../config/contact';
 
-const CONTACT_API_URL =
-  process.env.REACT_APP_CONTACT_API_URL ||
-  'https://contact-api.henriquerotsen.com.br';
+const CONTACT_API_URL = apiUrl(process.env.REACT_APP_CONTACT_API_URL, 'https://contact-api.henriquerotsen.com.br');
 
 const CHANNELS = [
   { key: 'email', icon: 'far fa-envelope', value: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },

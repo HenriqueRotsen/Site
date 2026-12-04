@@ -7,3 +7,15 @@ export function whatsappLink(message) {
   const text = message ? `?text=${encodeURIComponent(message)}` : '';
   return `https://wa.me/${WHATSAPP_NUMBER}${text}`;
 }
+
+const IS_LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
+
+/**
+ * URL de API vinda de variável de ambiente. Em produção, um endereço local
+ * (ex.: o worker de desenvolvimento do .env.local) é ignorado e vale o padrão.
+ */
+export function apiUrl(configured, productionDefault) {
+  const value = String(configured || '').trim();
+  if (process.env.NODE_ENV === 'production' && (!value || IS_LOCAL_URL.test(value))) return productionDefault;
+  return value || (process.env.NODE_ENV === 'production' ? productionDefault : '');
+}

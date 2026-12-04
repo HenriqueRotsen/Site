@@ -1,12 +1,7 @@
-const configuredApiUrl =
-  process.env.REACT_APP_BILLING_API_URL !== undefined
-    ? String(process.env.REACT_APP_BILLING_API_URL).trim()
-    : undefined;
+import { apiUrl } from '../config/contact';
 
-// Dev: URL vazia usa o proxy do CRA. Produção: nunca deixar vazio.
-const API_URL =
-  configuredApiUrl ||
-  (process.env.NODE_ENV === 'production' ? 'https://billing-api.henriquerotsen.com.br' : '');
+// Dev: URL vazia usa o proxy do CRA. Produção: sempre o endereço real (nunca localhost).
+const API_URL = apiUrl(process.env.REACT_APP_BILLING_API_URL, 'https://billing-api.henriquerotsen.com.br');
 
 async function request(path, options = {}) {
   let response;
