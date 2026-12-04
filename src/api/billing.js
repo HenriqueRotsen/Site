@@ -98,6 +98,14 @@ export const billingApi = {
       body: JSON.stringify({ cnpj }),
     }),
 
+  // Catálogo de serviços
+  listServices: (all = false) => request(`/admin/services${all ? '?all=1' : ''}`),
+  createService: (payload) => request('/admin/services', { method: 'POST', body: JSON.stringify(payload) }),
+  updateService: (id, payload) =>
+    request(`/admin/services/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  archiveService: (id) => request(`/admin/services/${id}`, { method: 'DELETE' }),
+  restoreService: (id) => request(`/admin/services/${id}/restore`, { method: 'POST' }),
+
   // Contratada (emissor CCMEI)
   getIssuer: () => request('/admin/issuer'),
   updateIssuer: (payload) =>
@@ -156,6 +164,24 @@ export const billingApi = {
       ),
     }),
 
+  contractSignLink: (id) => request(`/admin/contracts/${id}/sign-link`, { method: 'POST' }),
+  cancelContractSignature: (id) => request(`/admin/contracts/${id}/cancel-signature`, { method: 'POST' }),
+  downloadSignedContractPdf: (id, inline = false) =>
+    request(`/admin/contracts/${id}/signed-pdf${inline ? '?inline=1' : ''}`),
+
+  clientTimeline: (clientId) => request(`/admin/clients/${encodeURIComponent(clientId)}/timeline`),
+
+  // Propostas
+  listProposals: (status) => request(`/admin/proposals${status ? `?status=${status}` : ''}`),
+  getProposal: (id) => request(`/admin/proposals/${id}`),
+  previewProposal: (payload) =>
+    request('/admin/proposals/preview', { method: 'POST', body: JSON.stringify(payload) }),
+  createProposal: (payload) => request('/admin/proposals', { method: 'POST', body: JSON.stringify(payload) }),
+  resendProposal: (id) => request(`/admin/proposals/${id}/send`, { method: 'POST' }),
+  proposalLink: (id) => request(`/admin/proposals/${id}/link`, { method: 'POST' }),
+  cancelProposal: (id) => request(`/admin/proposals/${id}/cancel`, { method: 'POST' }),
+  proposalLogoUrl: (id) => `${API_URL}/admin/proposals/${id}/logo`,
+
   // Contract templates (modelos)
   listContractTemplates: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
@@ -176,6 +202,7 @@ export const billingApi = {
   clientNfse: () => request('/client/nfse'),
   downloadClientNfsePdf: (id) => request(`/client/nfse/${id}/pdf`),
   clientContracts: () => request('/client/contracts'),
+  clientContractSignLink: (id) => request(`/client/contracts/${id}/sign-link`, { method: 'POST' }),
   downloadClientContractPdf: (id, inline = false) =>
     request(`/client/contracts/${id}/pdf${inline ? '?inline=1' : ''}`),
 };
@@ -246,3 +273,19 @@ export function openPdfPreview(blob) {
   window.open(url, '_blank', 'noopener,noreferrer');
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+/** Rotas públicas (sem login): assinatura, verificação e proposta. */
+export const publicApi = {
+  getSign: (token) => request(`/public/sign/${token}`),
+  requestSignCode: (token) => request(`/public/sign/${token}/code`, { method: 'POST' }),
+  confirmSign: (token, payload) =>
+    request(`/public/sign/${token}/confirm`, { method: 'POST', body: JSON.stringify(payload) }),
+  signPdfUrl: (token) => `${API_URL}/public/sign/${token}/pdf`,
+  verify: (code) => request(`/public/verify?code=${encodeURIComponent(code)}`),
+  getProposal: (token) => request(`/public/proposals/${token}`),
+  proposalLogoUrl: (token) => `${API_URL}/public/proposals/${token}/logo`,
+  acceptProposal: (token, payload) =>
+    request(`/public/proposals/${token}/accept`, { method: 'POST', body: JSON.stringify(payload) }),
+  declineProposal: (token, payload) =>
+    request(`/public/proposals/${token}/decline`, { method: 'POST', body: JSON.stringify(payload) }),
+};

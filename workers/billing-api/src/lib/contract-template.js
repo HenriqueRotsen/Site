@@ -91,7 +91,8 @@ export function issuerDefaults(env = {}) {
 
 /**
  * Modelo padrão — sem qualificação das partes (isso é injetado pelo sistema no PDF).
- * Blocos: [TITLE], [TABLE], [SIGNATURES], [CHECKLIST]. Placeholders: {{chave}}
+ * Blocos: [TITLE], [TABLE], [CHECKLIST]. Placeholders: {{chave}}
+ * A seção de assinaturas é gerada automaticamente no final (standardSignaturesHtml).
  */
 export function defaultContractBodyTemplate(_env = {}) {
   return `[TITLE]
@@ -129,18 +130,6 @@ E, por estarem assim justas e contratadas, as partes firmam o presente instrumen
 
 LOCAL E DATA
 {{city}}, {{contractDateFormatted}}.
-
-[SIGNATURES]
-CONTRATADA
-Nome: {{issuerCivilName}}
-Nome empresarial: {{issuerLegalName}}
-CNPJ: {{issuerDocument}}
----
-CONTRATANTE
-Razão social: {{clientLegalName}}
-Nome do representante: {{clientRepresentativeName}}
-CNPJ: {{clientCnpj}}
-[/SIGNATURES]
 `;
 }
 
@@ -321,6 +310,19 @@ function resolveMoneyCents(input, key) {
   return 0;
 }
 
+const NON_TEMPLATE_INPUT_KEYS = new Set(['bodyText', 'bodyHtml', 'variables', 'send', 'ccEmails', 'cc', 'templateId', 'clientId']);
+
+/** Valores simples (texto/número) informados para variáveis próprias do modelo. */
+export function customTemplateValues(input = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(input || {})) {
+    if (NON_TEMPLATE_INPUT_KEYS.has(key) || !/^[a-zA-Z0-9_]+$/.test(key)) continue;
+    if (typeof value === 'string') out[key] = value.slice(0, 5000);
+    else if (typeof value === 'number' && Number.isFinite(value)) out[key] = String(value);
+  }
+  return out;
+}
+
 export function buildContractVariables(input = {}, env = {}) {
   const issuer = issuerDefaults(env);
   const implementationFeeCents = resolveMoneyCents(input, 'implementationFee');
@@ -340,6 +342,8 @@ export function buildContractVariables(input = {}, env = {}) {
   const monthNum = parseInt(cm, 10) || 0;
 
   return {
+    // Variáveis próprias do modelo (ex.: productSuite) seguem como vieram; as do sistema abaixo prevalecem.
+    ...customTemplateValues(input),
     ...issuer,
     // CONTRATADA é sempre a empresa do CCMEI (não vem do formulário)
     issuerLegalName: issuer.issuerLegalName,
@@ -442,7 +446,8 @@ export function plainTextToContractHtml(text) {
       continue;
     }
     if (segment.type === 'SIGNATURES') {
-      parts.push(renderSignaturesBlock(segment.value));
+      // A seção de assinaturas é padrão e gerada no final do documento (standardSignaturesHtml);
+      // blocos [SIGNATURES] escritos no modelo são ignorados.
       continue;
     }
     if (segment.type === 'CHECKLIST') {
@@ -584,6 +589,56 @@ function renderSignaturesBlock(raw) {
   `;
 }
 
+/**
+ * Seção padrão de assinaturas, sempre no final do contrato.
+ * - digital: indica a assinatura eletrônica (o registro vem na página final, fora do hash)
+ * - manual: linhas para assinatura em papel
+ */
+export function standardSignaturesHtml(vars = {}, env = {}, mode = 'digital') {
+  const issuer = issuerDefaults(env);
+  const blank = (v) => !v || /^_+$/.test(String(v).trim());
+  const contratada = [
+    `Nome empresarial: ${issuer.issuerLegalName || ''}`,
+    issuer.issuerCnpj ? `CNPJ: ${issuer.issuerCnpj}` : null,
+    issuer.issuerCivilName ? `Representante: ${issuer.issuerCivilName}` : null,
+  ].filter(Boolean);
+  const contratante = [
+    `Razão social: ${vars.clientLegalName || ''}`,
+    vars.clientCnpj ? `CNPJ: ${vars.clientCnpj}` : null,
+    !blank(vars.clientRepresentativeName) ? `Representante: ${vars.clientRepresentativeName}` : null,
+  ].filter(Boolean);
+
+  if (mode === 'manual') {
+    return renderSignaturesBlock(
+      [`CONTRATADA\n${contratada.join('\n')}`, `CONTRATANTE\n${contratante.join('\n')}`].join('\n---\n')
+    );
+  }
+
+  const party = (title, lines) => `
+      <div class="contract-sign-party">
+        <h3 class="contract-signatures__party-title">${escapeHtml(title)}</h3>
+        <div class="contract-sign-details">
+          ${lines.map((line) => `<p class="contract-sign-meta">${escapeHtml(line)}</p>`).join('')}
+        </div>
+        <p class="contract-sign-meta" style="margin-top:10px;font-style:italic;color:#6b6b6b;">
+          Assinatura eletrônica: ver o registro de assinaturas ao final deste documento.
+        </p>
+      </div>`;
+
+  return `
+    <section class="contract-signatures">
+      <h2 class="contract-heading">Assinaturas</h2>
+      <p class="contract-sign-meta" style="margin:0 0 14px;">
+        As partes assinam este contrato eletronicamente, nos termos da Medida Provisória nº 2.200-2/2001, art. 10, § 2º,
+        e da Lei nº 14.063/2020, reconhecendo o meio de comprovação de autoria e integridade utilizado.
+      </p>
+      <div class="contract-signatures__grid">
+        ${party('CONTRATADA', contratada)}
+        ${party('CONTRATANTE', contratante)}
+      </div>
+    </section>`;
+}
+
 function renderTextBlocks(text) {
   const escaped = escapeHtml(text);
   const blocks = escaped
@@ -701,6 +756,7 @@ export async function buildContractDocumentHtml({
   vars = {},
   isRectified = false,
   revision = 0,
+  signatureMode = 'digital',
 }) {
   const issuer = issuerDefaults(env);
   const css = await getContractCss();
@@ -747,6 +803,8 @@ export async function buildContractDocumentHtml({
       ${buildPartiesClauseHtml(vars, env)}
 
       ${content}
+
+      ${standardSignaturesHtml(vars, env, signatureMode)}
     </main>
 
     <footer class="contract-footer">

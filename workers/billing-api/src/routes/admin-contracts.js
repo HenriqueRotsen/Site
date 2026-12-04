@@ -1,10 +1,28 @@
 import { json, readJson, corsHeaders } from '../lib/http.js';
-import { uuid, nowIso } from '../lib/crypto.js';
+import { uuid, nowIso, randomToken, sha256Hex, addHours } from '../lib/crypto.js';
 import { requireAdmin } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
 import { sha256Bytes } from '../lib/pdf.js';
 import { renderPdfFromHtml } from '../lib/pdf-render.js';
-import { sendEmail, contractEmailHtml, formatBRL, ownerCopyEmails, mergeCcEmails } from '../lib/email.js';
+import {
+  contractEmailHtml,
+  contractSignatureRequestEmailHtml,
+  formatBRL,
+  ownerCopyEmails,
+  mergeCcEmails,
+  deliverEmail,
+  isDevMail,
+} from '../lib/email.js';
+import {
+  SIGN_LINK_DAYS,
+  documentHash,
+  issuerSignatureRecord,
+  evidenceHmac,
+  signatureCertificateHtml,
+  withCertificate,
+  signUrl,
+  parseJson,
+} from '../lib/signature.js';
 import { parsePagination, paginationMeta } from '../lib/pagination.js';
 import { contractPdfFilename } from '../lib/contract-files.js';
 import {
@@ -16,6 +34,7 @@ import {
   plainTextToContractHtml,
   fillTemplate,
   isSystemPartyVariable,
+  issuerDefaults,
 } from '../lib/contract-template.js';
 import { resolveIssuer, issuerAsEnv } from '../lib/issuer.js';
 
@@ -70,9 +89,6 @@ async function dispatchContractEmail(env, {
   pdfBytes,
   isRectified = false,
 }) {
-  if (!env.RESEND_API_KEY) {
-    throw new Error('Serviço de e-mail não configurado.');
-  }
   const html = contractEmailHtml({
     clientName,
     contractNumber,
@@ -83,7 +99,7 @@ async function dispatchContractEmail(env, {
   });
   const toNorm = String(to || '').trim().toLowerCase();
   const ccList = mergeCcEmails(toNorm, cc, ownerCopyEmails(env));
-  await sendEmail(env.RESEND_API_KEY, {
+  await deliverEmail(env, {
     from: contractFromAddress(env),
     to: toNorm,
     cc: ccList.length ? ccList : undefined,
@@ -238,6 +254,11 @@ function parseContractInput(body = {}) {
   };
 }
 
+function summarizeSignature(sig) {
+  if (!sig) return null;
+  return { name: sig.name, email: sig.email, role: sig.signer_role || sig.role, signedAt: sig.signed_at, ip: sig.ip, cpfMasked: sig.cpf_masked || null };
+}
+
 function contractDto(row) {
   let variables = {};
   try {
@@ -271,6 +292,16 @@ function contractDto(row) {
     bodyText: row.body_text || null,
     variables,
     hasPdf: Boolean(row.pdf_key),
+    isDraft: row.status === 'rascunho',
+    signatureStatus: row.signature_status || null,
+    contentHash: row.content_hash || null,
+    signedAt: row.signed_at || null,
+    hasSignedPdf: Boolean(row.signed_pdf_key),
+    signLinkExpiresAt: row.sign_token_expires_at || null,
+    issuerSignature: summarizeSignature(parseJson(row.issuer_signature_json)),
+    clientSignature: summarizeSignature(parseJson(row.client_signature_json)),
+    proposalId: row.proposal_id || null,
+    serviceId: row.service_id || null,
     sentAt: row.sent_at,
     rectifiedAt: row.rectified_at || null,
     createdAt: row.created_at,
@@ -306,6 +337,60 @@ function resolveBody(input, env, templateBody = null) {
   const template = templateBody || defaultContractBodyTemplate(env);
   const merged = mergeContractBody(template, input.variables || input, env);
   return { bodyHtml: merged.bodyHtml, vars: merged.vars, bodyText: merged.bodyText };
+}
+
+async function loadAdminEmail(db, adminId) {
+  const row = await db.prepare('SELECT email FROM admins WHERE id = ?').bind(adminId).first();
+  return row?.email || '';
+}
+
+/** Congela o documento, aplica a assinatura da contratada e cria o link pessoal de assinatura. */
+async function prepareSignature(env, { request, documentHtml, contractId, number, revision, issuerEnv, adminEmail }) {
+  const hash = await documentHash(documentHtml);
+  const issuerSignature = issuerSignatureRecord({
+    issuer: issuerDefaults(issuerEnv),
+    adminEmail,
+    ip: request.headers.get('CF-Connecting-IP') || '',
+    userAgent: request.headers.get('User-Agent') || '',
+    hash,
+  });
+  const token = randomToken(32);
+  const tokenHash = await sha256Hex(token);
+  const expiresAt = addHours(nowIso(), SIGN_LINK_DAYS * 24);
+  const hmac = await evidenceHmac(env, {
+    contractId,
+    number,
+    revision,
+    contentHash: hash,
+    issuerSignature,
+    clientSignature: null,
+  });
+  const pdfHtml = withCertificate(
+    documentHtml,
+    signatureCertificateHtml({ env, number, revision, hash, issuerSignature, clientSignature: null })
+  );
+  return { hash, issuerSignature, token, tokenHash, expiresAt, hmac, pdfHtml };
+}
+
+async function sendSignatureRequest(env, { to, cc = [], clientName, number, token, issuerName, pdfBytes, filename, isRectified }) {
+  const toNorm = String(to || '').trim().toLowerCase();
+  const ccList = mergeCcEmails(toNorm, cc, ownerCopyEmails(env));
+  await deliverEmail(env, {
+    from: contractFromAddress(env),
+    to: toNorm,
+    cc: ccList.length ? ccList : undefined,
+    replyTo: CONTRACT_CONTACT_EMAIL,
+    subject: `Contrato ${number}${isRectified ? ' (retificado)' : ''} para assinatura — Henrique Rotsen`,
+    html: contractSignatureRequestEmailHtml({
+      clientName,
+      contractNumber: number,
+      signUrl: signUrl(env, token),
+      siteUrl: env.SITE_URL,
+      issuerName,
+      isRectified,
+    }),
+    attachments: [{ filename, content: bytesToBase64(pdfBytes) }],
+  });
 }
 
 export async function handleAdminContracts(request, env, origin, path) {
@@ -354,6 +439,7 @@ export async function handleAdminContracts(request, env, origin, path) {
       env: issuerEnv,
       vars: resolved.vars,
       isRectified: Boolean(body?.isRectified),
+      signatureMode: body?.requestSignature !== false ? 'digital' : 'manual',
     });
 
     const wantPdf = body?.format === 'pdf' || new URL(request.url).searchParams.get('format') === 'pdf';
@@ -424,19 +510,32 @@ export async function handleAdminContracts(request, env, origin, path) {
 
     const issuerEnv = await contractIssuerEnv(env);
     const resolved = resolveBody(input, issuerEnv, templateBody);
+    const requestSignature = body?.requestSignature !== false;
     const number = await nextContractNumber(env.DB);
+    const id = uuid();
     const documentHtml = await buildContractDocumentHtml({
       bodyHtml: resolved.bodyHtml,
       number,
       env: issuerEnv,
       vars: resolved.vars,
       isRectified: false,
+      signatureMode: requestSignature ? 'digital' : 'manual',
     });
-    const pdfBytes = await renderPdfFromHtml(env, documentHtml);
+    const sig = requestSignature
+      ? await prepareSignature(env, {
+          request,
+          documentHtml,
+          contractId: id,
+          number,
+          revision: 0,
+          issuerEnv,
+          adminEmail: await loadAdminEmail(env.DB, session.admin_id),
+        })
+      : null;
+    const pdfBytes = await renderPdfFromHtml(env, sig ? sig.pdfHtml : documentHtml);
     const checksum = await sha256Bytes(pdfBytes);
     const filename = contractPdfFilename(number);
     const pdfKey = `contracts/${client.id}/${filename}`;
-    const id = uuid();
     const now = nowIso();
 
     await env.PDFS.put(pdfKey, pdfBytes, {
@@ -449,8 +548,11 @@ export async function handleAdminContracts(request, env, origin, path) {
          id, client_id, template_id, number, status, revision, send_email, cc_emails, contract_date, start_date, duration_months,
          payment_day, subscription_period, implementation_fee_cents, subscription_fee_cents,
          scope, client_legal_name, client_cnpj_formatted, client_address, variables_json,
-         body_html, body_text, pdf_key, pdf_checksum, sent_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         body_html, body_text, pdf_key, pdf_checksum, sent_at, created_at, updated_at,
+         document_html, content_hash, issuer_signature_json, evidence_hmac, signature_status,
+         sign_token_hash, sign_token_expires_at, proposal_id, service_id
+       ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
@@ -478,21 +580,50 @@ export async function handleAdminContracts(request, env, origin, path) {
         checksum,
         now,
         now,
-        now
+        now,
+        documentHtml,
+        sig?.hash || null,
+        sig ? JSON.stringify(sig.issuerSignature) : null,
+        sig?.hmac || null,
+        sig ? 'pendente' : null,
+        sig?.tokenHash || null,
+        sig?.expiresAt || null,
+        body?.proposalId || null,
+        body?.serviceId || null
       )
       .run();
 
+    // Rascunho vindo de proposta aceita: substituído pelo contrato real
+    if (body?.draftId) {
+      await env.DB.prepare(`DELETE FROM contracts WHERE id = ? AND status = 'rascunho'`).bind(body.draftId).run();
+      await env.DB.prepare('UPDATE proposals SET contract_id = ? WHERE contract_id = ?').bind(id, body.draftId).run();
+    }
+
     if (input.send) {
       try {
-        await dispatchContractEmail(env, {
-          to: input.sendEmail,
-          cc: input.ccEmails,
-          clientName: input.clientLegalName || client.legal_name,
-          contractNumber: number,
-          filename,
-          pdfBytes,
-          isRectified: false,
-        });
+        if (sig) {
+          await sendSignatureRequest(env, {
+            to: input.sendEmail,
+            cc: input.ccEmails,
+            clientName: input.clientLegalName || client.legal_name,
+            number,
+            token: sig.token,
+            issuerName: sig.issuerSignature.name,
+            pdfBytes,
+            filename,
+            isRectified: false,
+          });
+        } else {
+          await dispatchContractEmail(env, {
+            to: input.sendEmail,
+            cc: input.ccEmails,
+            clientName: input.clientLegalName || client.legal_name,
+            contractNumber: number,
+            filename,
+            pdfBytes,
+            isRectified: false,
+          });
+        }
       } catch (err) {
         return json({ error: err.message || 'Falha ao enviar e-mail.' }, 500, origin);
       }
@@ -505,11 +636,15 @@ export async function handleAdminContracts(request, env, origin, path) {
       resourceType: 'contract',
       resourceId: id,
       ip,
-      metadata: { number, sendEmail: input.sendEmail, ccEmails: input.ccEmails },
+      metadata: { number, sendEmail: input.sendEmail, ccEmails: input.ccEmails, signature: Boolean(sig), contentHash: sig?.hash },
     });
 
     const row = await loadContract(env.DB, id);
-    return json({ contract: contractDto(row) }, 201, origin);
+    return json(
+      { contract: contractDto(row), ...(sig && isDevMail(env) ? { devSignUrl: signUrl(env, sig.token) } : {}) },
+      201,
+      origin
+    );
   }
 
   const getMatch = path.match(/^\/admin\/contracts\/([^/]+)$/);
@@ -524,6 +659,13 @@ export async function handleAdminContracts(request, env, origin, path) {
     const id = rectifyMatch[1];
     const existing = await loadContract(env.DB, id);
     if (!existing) return json({ error: 'Contrato não encontrado.' }, 404, origin);
+    if (existing.signature_status === 'assinado') {
+      return json(
+        { error: 'Este contrato já foi assinado e não pode ser alterado. Para mudanças, gere um novo contrato (aditivo).' },
+        409,
+        origin
+      );
+    }
 
     const body = await readJson(request);
     const input = parseContractInput({
@@ -574,8 +716,21 @@ export async function handleAdminContracts(request, env, origin, path) {
       vars: resolved.vars,
       isRectified: true,
       revision,
+      signatureMode: body?.requestSignature !== false ? 'digital' : 'manual',
     });
-    const pdfBytes = await renderPdfFromHtml(env, documentHtml);
+    const requestSignature = body?.requestSignature !== false;
+    const sig = requestSignature
+      ? await prepareSignature(env, {
+          request,
+          documentHtml,
+          contractId: id,
+          number,
+          revision,
+          issuerEnv,
+          adminEmail: await loadAdminEmail(env.DB, session.admin_id),
+        })
+      : null;
+    const pdfBytes = await renderPdfFromHtml(env, sig ? sig.pdfHtml : documentHtml);
     const checksum = await sha256Bytes(pdfBytes);
     const filename = contractPdfFilename(`${number}-r${revision}`);
     const pdfKey = `contracts/${existing.client_id}/${filename}`;
@@ -593,7 +748,10 @@ export async function handleAdminContracts(request, env, origin, path) {
          implementation_fee_cents = ?, subscription_fee_cents = ?, scope = ?,
          client_legal_name = ?, client_cnpj_formatted = ?, client_address = ?,
          variables_json = ?, body_html = ?, body_text = ?, pdf_key = ?, pdf_checksum = ?,
-         sent_at = ?, rectified_at = ?, updated_at = ?
+         sent_at = ?, rectified_at = ?, updated_at = ?,
+         document_html = ?, content_hash = ?, issuer_signature_json = ?, client_signature_json = NULL,
+         evidence_hmac = ?, signature_status = ?, sign_token_hash = ?, sign_token_expires_at = ?, signed_at = NULL,
+         signed_pdf_key = NULL, signed_pdf_checksum = NULL
        WHERE id = ?`
     )
       .bind(
@@ -620,21 +778,43 @@ export async function handleAdminContracts(request, env, origin, path) {
         now,
         now,
         now,
+        documentHtml,
+        sig?.hash || null,
+        sig ? JSON.stringify(sig.issuerSignature) : null,
+        sig?.hmac || null,
+        sig ? 'pendente' : null,
+        sig?.tokenHash || null,
+        sig?.expiresAt || null,
         id
       )
       .run();
+    await env.DB.prepare('DELETE FROM contract_sign_otp WHERE contract_id = ?').bind(id).run();
 
     if (input.send !== false) {
       try {
-        await dispatchContractEmail(env, {
-          to: input.sendEmail,
-          cc: input.ccEmails,
-          clientName: input.clientLegalName || existing.client_name,
-          contractNumber: number,
-          filename,
-          pdfBytes,
-          isRectified: true,
-        });
+        if (sig) {
+          await sendSignatureRequest(env, {
+            to: input.sendEmail,
+            cc: input.ccEmails,
+            clientName: input.clientLegalName || existing.client_name,
+            number,
+            token: sig.token,
+            issuerName: sig.issuerSignature.name,
+            pdfBytes,
+            filename,
+            isRectified: true,
+          });
+        } else {
+          await dispatchContractEmail(env, {
+            to: input.sendEmail,
+            cc: input.ccEmails,
+            clientName: input.clientLegalName || existing.client_name,
+            contractNumber: number,
+            filename,
+            pdfBytes,
+            isRectified: true,
+          });
+        }
       } catch (err) {
         return json({ error: err.message || 'Falha ao enviar e-mail.' }, 500, origin);
       }
@@ -647,11 +827,15 @@ export async function handleAdminContracts(request, env, origin, path) {
       resourceType: 'contract',
       resourceId: id,
       ip,
-      metadata: { number, revision, sendEmail: input.sendEmail, ccEmails: input.ccEmails },
+      metadata: { number, revision, sendEmail: input.sendEmail, ccEmails: input.ccEmails, contentHash: sig?.hash },
     });
 
     const row = await loadContract(env.DB, id);
-    return json({ contract: contractDto(row) }, 200, origin);
+    return json(
+      { contract: contractDto(row), ...(sig && isDevMail(env) ? { devSignUrl: signUrl(env, sig.token) } : {}) },
+      200,
+      origin
+    );
   }
 
   const pdfMatch = path.match(/^\/admin\/contracts\/([^/]+)\/pdf$/);
@@ -685,10 +869,36 @@ export async function handleAdminContracts(request, env, origin, path) {
         ? parseEmailList(body.ccEmails ?? body.cc)
         : parseEmailList(row.cc_emails);
 
-    const obj = await env.PDFS.get(row.pdf_key);
+    const obj = await env.PDFS.get(row.signed_pdf_key || row.pdf_key);
     if (!obj) return json({ error: 'PDF não encontrado.' }, 404, origin);
     const pdfBytes = new Uint8Array(await obj.arrayBuffer());
     const filename = contractPdfFilename(row.number);
+
+    if (row.signature_status === 'pendente') {
+      const token = randomToken(32);
+      const expiresAt = addHours(nowIso(), SIGN_LINK_DAYS * 24);
+      await env.DB.prepare('UPDATE contracts SET sign_token_hash = ?, sign_token_expires_at = ?, send_email = ?, cc_emails = ?, sent_at = ?, updated_at = ? WHERE id = ?')
+        .bind(await sha256Hex(token), expiresAt, to, serializeCcEmails(ccEmails), nowIso(), nowIso(), id)
+        .run();
+      try {
+        await sendSignatureRequest(env, {
+          to,
+          cc: ccEmails,
+          clientName: row.client_legal_name || row.client_name,
+          number: row.number,
+          token,
+          issuerName: parseJson(row.issuer_signature_json)?.name || '',
+          pdfBytes,
+          filename,
+          isRectified: (row.revision || 0) > 0,
+        });
+      } catch (err) {
+        return json({ error: err.message || 'Falha ao enviar e-mail.' }, 500, origin);
+      }
+      await audit(env.DB, { actorRole: 'admin', actorId: session.admin_id, action: 'contract_sign_link_resent', resourceType: 'contract', resourceId: id, ip, metadata: { sendEmail: to } });
+      const updated = await loadContract(env.DB, id);
+      return json({ contract: contractDto(updated), ...(isDevMail(env) ? { devSignUrl: signUrl(env, token) } : {}) }, 200, origin);
+    }
 
     try {
       await dispatchContractEmail(env, {
@@ -706,7 +916,7 @@ export async function handleAdminContracts(request, env, origin, path) {
 
     const now = nowIso();
     await env.DB.prepare(
-      `UPDATE contracts SET send_email = ?, cc_emails = ?, sent_at = ?, status = 'enviado', updated_at = ? WHERE id = ?`
+      `UPDATE contracts SET send_email = ?, cc_emails = ?, sent_at = ?, status = CASE WHEN revision > 0 THEN 'retificado' ELSE 'enviado' END, updated_at = ? WHERE id = ?`
     )
       .bind(to, serializeCcEmails(ccEmails), now, now, id)
       .run();
@@ -723,6 +933,42 @@ export async function handleAdminContracts(request, env, origin, path) {
 
     const updated = await loadContract(env.DB, id);
     return json({ contract: contractDto(updated) }, 200, origin);
+  }
+
+  const signedPdfMatch = path.match(/^\/admin\/contracts\/([^/]+)\/signed-pdf$/);
+  if (signedPdfMatch && request.method === 'GET') {
+    const row = await loadContract(env.DB, signedPdfMatch[1]);
+    if (!row?.signed_pdf_key) return json({ error: 'Contrato ainda não assinado.' }, 404, origin);
+    const obj = await env.PDFS.get(row.signed_pdf_key);
+    if (!obj) return json({ error: 'PDF não encontrado.' }, 404, origin);
+    const inline = new URL(request.url).searchParams.get('inline') === '1';
+    return pdfResponse(new Uint8Array(await obj.arrayBuffer()), contractPdfFilename(`${row.number}-assinado`), origin, inline);
+  }
+
+  const linkMatch = path.match(/^\/admin\/contracts\/([^/]+)\/sign-link$/);
+  if (linkMatch && request.method === 'POST') {
+    const row = await loadContract(env.DB, linkMatch[1]);
+    if (!row) return json({ error: 'Contrato não encontrado.' }, 404, origin);
+    if (row.signature_status !== 'pendente') return json({ error: 'Este contrato não está aguardando assinatura.' }, 409, origin);
+    const token = randomToken(32);
+    const expiresAt = addHours(nowIso(), SIGN_LINK_DAYS * 24);
+    await env.DB.prepare('UPDATE contracts SET sign_token_hash = ?, sign_token_expires_at = ?, updated_at = ? WHERE id = ?')
+      .bind(await sha256Hex(token), expiresAt, nowIso(), row.id)
+      .run();
+    await audit(env.DB, { actorRole: 'admin', actorId: session.admin_id, action: 'contract_sign_link_created', resourceType: 'contract', resourceId: row.id, ip });
+    return json({ url: signUrl(env, token), expiresAt }, 200, origin);
+  }
+
+  const cancelMatch = path.match(/^\/admin\/contracts\/([^/]+)\/cancel-signature$/);
+  if (cancelMatch && request.method === 'POST') {
+    const row = await loadContract(env.DB, cancelMatch[1]);
+    if (!row) return json({ error: 'Contrato não encontrado.' }, 404, origin);
+    if (row.signature_status !== 'pendente') return json({ error: 'Só é possível cancelar enquanto aguarda assinatura.' }, 409, origin);
+    await env.DB.prepare(`UPDATE contracts SET signature_status = 'cancelado', sign_token_hash = NULL, updated_at = ? WHERE id = ?`)
+      .bind(nowIso(), row.id)
+      .run();
+    await audit(env.DB, { actorRole: 'admin', actorId: session.admin_id, action: 'contract_signature_cancelled', resourceType: 'contract', resourceId: row.id, ip });
+    return json({ contract: contractDto(await loadContract(env.DB, row.id)) }, 200, origin);
   }
 
   return null;

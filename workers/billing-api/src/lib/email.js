@@ -174,7 +174,9 @@ export function invoiceEmailHtml({
   siteUrl,
   pdfFilename,
 }) {
-  const pixBlock = paymentLink
+  const pixBlock = /^000201/.test(String(paymentLink || '').trim())
+    ? paymentBlockHtml(paymentLink)
+    : paymentLink
     ? `<p style="margin:20px 0 0;"><a href="${escapeHtml(paymentLink)}" style="display:inline-block;background-color:#ffffff;color:#191919;text-decoration:none;padding:12px 20px;border-radius:2px;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.04em;">Pagar via PIX</a></p>`
     : '';
 
@@ -203,6 +205,22 @@ export function invoiceEmailHtml({
   });
 }
 
+
+/** Bloco de pagamento: código Pix "copia e cola" (BR Code) ou link de pagamento. */
+export function paymentBlockHtml(paymentLink) {
+  const value = String(paymentLink || '').trim();
+  if (!value) return '';
+  if (/^000201/.test(value)) {
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0 0;border-collapse:collapse;">
+      <tr><td style="padding:14px 16px;background-color:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);">
+        <p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:rgba(255,255,255,0.5);">Pix copia e cola</p>
+        <p style="margin:0;font-family:'Courier New',monospace;font-size:12px;line-height:1.5;color:#ffffff;word-break:break-all;">${escapeHtml(value)}</p>
+        <p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:rgba(255,255,255,0.6);">Copie o código e cole na opção "Pix copia e cola" do app do seu banco. O QR Code está no PDF.</p>
+      </td></tr></table>`;
+  }
+  return `<p style="margin:20px 0 0;"><a href="${escapeHtml(value)}" style="color:#ffffff;font-weight:700;text-decoration:underline;">Abrir link de pagamento</a></p>`;
+}
+
 export function reminderEmailHtml({
   clientName,
   invoiceNumber,
@@ -211,23 +229,25 @@ export function reminderEmailHtml({
   portalUrl,
   paymentLink,
   siteUrl,
+  stage = 'atraso',
 }) {
-  const pixBlock = paymentLink
-    ? `<p style="margin:20px 0 0;"><a href="${escapeHtml(paymentLink)}" style="color:#ffffff;font-weight:700;text-decoration:underline;">Abrir link de pagamento PIX</a></p>`
-    : '';
+  const pixBlock = paymentBlockHtml(paymentLink);
+  const upcoming = stage === 'antes';
 
   const bodyHtml = `
     <p style="margin:0 0 16px;font-size:16px;line-height:1.65;color:#ffffff;">Olá, <strong>${escapeHtml(clientName)}</strong>!</p>
     <p style="margin:0 0 16px;font-size:16px;line-height:1.65;color:rgba(255,255,255,0.78);">
-      A fatura <strong>${escapeHtml(invoiceNumber)}</strong>, no valor de <strong>${escapeHtml(totalFormatted)}</strong>,
-      com vencimento em <strong>${escapeHtml(dueDate)}</strong>, ainda está em aberto.
+      ${upcoming
+        ? `Passando para lembrar que a fatura <strong>${escapeHtml(invoiceNumber)}</strong>, no valor de <strong>${escapeHtml(totalFormatted)}</strong>, vence em <strong>${escapeHtml(dueDate)}</strong>.`
+        : `A fatura <strong>${escapeHtml(invoiceNumber)}</strong>, no valor de <strong>${escapeHtml(totalFormatted)}</strong>,
+      com vencimento em <strong>${escapeHtml(dueDate)}</strong>, ainda está em aberto.`}
     </p>
     ${pixBlock}`;
 
   return brandedEmailShell({
     siteUrl,
     label: 'Lembrete',
-    title: 'Fatura em aberto',
+    title: upcoming ? 'Fatura vencendo' : 'Fatura em aberto',
     bodyHtml,
     ctaLabel: 'Ver faturas no portal',
     ctaUrl: portalUrl,
@@ -296,4 +316,112 @@ export function formatBRL(cents) {
 export function formatDateBR(isoDate) {
   const [y, m, d] = isoDate.split('-');
   return `${d}/${m}/${y}`;
+}
+
+// ---------------------------------------------------------------------------
+// Envio com modo de desenvolvimento: sem RESEND_API_KEY e com DEV_BOOTSTRAP_ADMIN,
+// nada é enviado (o e-mail só aparece no log do worker).
+// ---------------------------------------------------------------------------
+
+export function isDevMail(env) {
+  return !env.RESEND_API_KEY && env.DEV_BOOTSTRAP_ADMIN === 'true';
+}
+
+export async function deliverEmail(env, payload) {
+  if (isDevMail(env)) {
+    console.log(`[dev-mail] para ${payload.to}: ${payload.subject}`);
+    return { dev: true };
+  }
+  if (!env.RESEND_API_KEY) throw new Error('Serviço de e-mail não configurado.');
+  return sendEmail(env.RESEND_API_KEY, payload);
+}
+
+const CONTACT = 'contato@henriquerotsen.com.br';
+
+function footer(siteUrl) {
+  return `Enviado por <a href="${escapeHtml(siteUrl || 'https://henriquerotsen.com.br')}" style="color:#ffffff;text-decoration:none;">henriquerotsen.com.br</a> · ${CONTACT}`;
+}
+
+function p(text, muted = true) {
+  return `<p style="margin:0 0 16px;font-size:16px;line-height:1.65;color:${muted ? 'rgba(255,255,255,0.78)' : '#ffffff'};">${text}</p>`;
+}
+
+function infoBox(label, title, lines = []) {
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:8px 0 20px;border-collapse:collapse;">
+    <tr><td style="padding:14px 16px;background-color:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);">
+      <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:rgba(255,255,255,0.5);">${escapeHtml(label)}</p>
+      <p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#ffffff;">${escapeHtml(title)}</p>
+      ${lines.map((l) => `<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:rgba(255,255,255,0.7);">${escapeHtml(l)}</p>`).join('')}
+    </td></tr></table>`;
+}
+
+export function contractSignatureRequestEmailHtml({ clientName, contractNumber, signUrl, siteUrl, issuerName, isRectified }) {
+  const bodyHtml = `
+    ${p(`Olá, <strong>${escapeHtml(clientName)}</strong>!`, false)}
+    ${p(isRectified
+      ? 'Enviei a versão retificada do contrato. A versão anterior deixa de valer e esta precisa ser assinada novamente.'
+      : 'O contrato de prestação de serviços está pronto para a sua assinatura eletrônica. Ele já foi assinado por mim.')}
+    ${infoBox('Contrato', `Contrato ${contractNumber}${isRectified ? ' (retificado)' : ''}`, [`Assinado pela contratada: ${issuerName}`, 'O PDF está anexado para conferência.'])}
+    ${p('Para assinar, abra o link abaixo, leia o documento e confirme com o código que enviaremos ao seu e-mail. Leva menos de 2 minutos.')}
+    <p style="margin:24px 0 0;font-size:14px;line-height:1.65;color:rgba(255,255,255,0.55);">O link é pessoal e vale por 30 dias. Dúvidas? Responda este e-mail.</p>`;
+  return brandedEmailShell({ siteUrl, label: 'Assinatura eletrônica', title: 'Contrato para assinatura', bodyHtml, ctaLabel: 'Revisar e assinar', ctaUrl: signUrl, footerNote: footer(siteUrl) });
+}
+
+export function signCodeEmailHtml({ code, contractNumber, siteUrl }) {
+  const bodyHtml = `
+    ${p(`Use o código abaixo para confirmar a assinatura do contrato <strong>${escapeHtml(contractNumber)}</strong>.`)}
+    <p style="margin:8px 0 20px;font-family:'Courier New',monospace;font-size:36px;letter-spacing:0.3em;font-weight:700;color:#ffffff;">${escapeHtml(code)}</p>
+    ${p('O código vale por 10 minutos. Se você não pediu, ignore este e-mail: nada será assinado sem ele.')}`;
+  return brandedEmailShell({ siteUrl, label: 'Assinatura eletrônica', title: 'Código de confirmação', bodyHtml, footerNote: footer(siteUrl) });
+}
+
+export function contractSignedEmailHtml({ recipientName, contractNumber, hash, verifyUrl, siteUrl }) {
+  const bodyHtml = `
+    ${p(`Olá, <strong>${escapeHtml(recipientName)}</strong>!`, false)}
+    ${p('O contrato foi assinado por todas as partes. A via final, com o registro das assinaturas, está anexada.')}
+    ${infoBox('Contrato assinado', `Contrato ${contractNumber}`, ['Código de verificação (SHA-256):', hash])}
+    ${p('Você pode conferir a autenticidade a qualquer momento pelo link abaixo.')}`;
+  return brandedEmailShell({ siteUrl, label: 'Assinatura eletrônica', title: 'Contrato assinado', bodyHtml, ctaLabel: 'Verificar assinatura', ctaUrl: verifyUrl, footerNote: footer(siteUrl) });
+}
+
+export function proposalEmailHtml({ prospectName, company, title, priceSummary, validUntil, proposalUrl, siteUrl }) {
+  const bodyHtml = `
+    ${p(`Olá, <strong>${escapeHtml(prospectName)}</strong>!`, false)}
+    ${p(`Preparei uma proposta para ${company ? `a <strong>${escapeHtml(company)}</strong>` : 'você'}. Ela está online, para você ler com calma e aceitar por lá mesmo.`)}
+    ${infoBox('Proposta', title, [priceSummary, validUntil ? `Válida até ${validUntil}` : ''].filter(Boolean))}
+    <p style="margin:24px 0 0;font-size:14px;line-height:1.65;color:rgba(255,255,255,0.55);">Ficou alguma dúvida? É só responder este e-mail.</p>`;
+  return brandedEmailShell({ siteUrl, label: 'Proposta comercial', title: 'Sua proposta chegou', bodyHtml, ctaLabel: 'Ver proposta', ctaUrl: proposalUrl, footerNote: footer(siteUrl) });
+}
+
+export function proposalAcceptedEmailHtml({ prospectName, company, number, title, acceptedBy, adminUrl, siteUrl, forAdmin }) {
+  const bodyHtml = forAdmin
+    ? `${p(`<strong>${escapeHtml(acceptedBy)}</strong> aceitou a proposta <strong>${escapeHtml(number)}</strong>${company ? ` em nome da ${escapeHtml(company)}` : ''}.`)}
+       ${infoBox('Proposta aceita', title, ['O cliente foi cadastrado e um rascunho de contrato foi criado.', 'Revise e envie para assinatura.'])}`
+    : `${p(`Olá, <strong>${escapeHtml(prospectName)}</strong>!`, false)}
+       ${p('Recebi o aceite da proposta. Obrigado pela confiança!')}
+       ${infoBox('Proposta aceita', title, [`Proposta ${number}`])}
+       ${p('O próximo passo é o contrato: em breve você recebe um e-mail para assiná-lo eletronicamente.')}`;
+  return brandedEmailShell({
+    siteUrl,
+    label: 'Proposta comercial',
+    title: forAdmin ? 'Proposta aceita' : 'Aceite recebido',
+    bodyHtml,
+    ctaLabel: forAdmin ? 'Abrir no portal' : undefined,
+    ctaUrl: forAdmin ? adminUrl : undefined,
+    footerNote: footer(siteUrl),
+  });
+}
+
+export function ownerDigestEmailHtml({ siteUrl, dueToday = [], overdue = [], signedToday = [], adminUrl }) {
+  const list = (title, rows) =>
+    rows.length
+      ? `<p style="margin:18px 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:rgba(255,255,255,0.55);">${escapeHtml(title)}</p>
+         ${rows.map((r) => `<p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#ffffff;">${escapeHtml(r)}</p>`).join('')}`
+      : '';
+  const bodyHtml = `
+    <p style="margin:0 0 8px;font-size:16px;line-height:1.65;color:rgba(255,255,255,0.78);">Resumo do dia no portal.</p>
+    ${list('Vencendo hoje', dueToday)}
+    ${list('Em atraso', overdue)}
+    ${list('Contratos assinados', signedToday)}`;
+  return brandedEmailShell({ siteUrl, label: 'Resumo diário', title: 'Cobranças de hoje', bodyHtml, ctaLabel: 'Abrir o portal', ctaUrl: adminUrl, footerNote: 'Enviado automaticamente pelo seu portal.' });
 }

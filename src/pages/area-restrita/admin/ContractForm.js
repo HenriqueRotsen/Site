@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { DatePicker } from './fields';
+import { MoneyInput } from './money';
 import { SearchableSelect } from './SearchableSelect';
 import { formatAddressLine } from '../../../utils/brazilianInput';
 import { billingApi, maskCnpjInput } from '../../../api/billing';
@@ -124,7 +126,8 @@ export function ContractForm({
   mode = 'create',
   contractNumber = null,
 }) {
-  const [bodyTouched, setBodyTouched] = useState(false);
+  // Na retificação, o texto já enviado é o ponto de partida: não reaplica o modelo por cima.
+  const [bodyTouched, setBodyTouched] = useState(() => mode === 'rectify');
   const [issuerVars, setIssuerVars] = useState({});
   const isRectify = mode === 'rectify';
 
@@ -263,7 +266,27 @@ export function ContractForm({
         </select>
       );
     }
-    const inputType = variable.type === 'date' ? 'date' : variable.type === 'number' ? 'number' : 'text';
+    if (variable.type === 'date') {
+      return (
+        <DatePicker
+          value={value}
+          onChange={(next) => updateVariable(variable.key, next)}
+          required={variable.required}
+          shortcuts={[{ label: 'Hoje', days: 0 }, { label: '+7 dias', days: 7 }, { label: '+30 dias', days: 30 }]}
+        />
+      );
+    }
+    if (variable.type === 'money') {
+      const cents = Math.round(parseFloat(String(value || '').replace(/\./g, '').replace(',', '.')) * 100) || 0;
+      return (
+        <MoneyInput
+          value={cents}
+          onChange={(next) => updateVariable(variable.key, next ? (next / 100).toFixed(2).replace('.', ',') : '')}
+          required={variable.required}
+        />
+      );
+    }
+    const inputType = variable.type === 'number' ? 'number' : 'text';
     return (
       <input
         type={inputType}
@@ -404,6 +427,24 @@ export function ContractForm({
         </div>
       </section>
 
+      <label className={`ct-sign-toggle${form.requestSignature !== false ? ' is-on' : ''}`}>
+        <input
+          type="checkbox"
+          checked={form.requestSignature !== false}
+          onChange={(e) => setForm({ ...form, requestSignature: e.target.checked })}
+        />
+        <span className="ct-sign-toggle__icon" aria-hidden="true">
+          <i className="fas fa-signature" />
+        </span>
+        <span>
+          <strong>Enviar para assinatura eletrônica</strong>
+          <small>
+            O contrato sai assinado por você, com código de verificação. O cliente recebe um link pessoal para assinar;
+            ao assinar, as faturas são geradas automaticamente.
+          </small>
+        </span>
+      </label>
+
       <div className="admin-form-actions">
         <button type="button" className="admin-btn admin-btn--secondary" onClick={onCancel} disabled={submitting}>
           Cancelar
@@ -418,7 +459,9 @@ export function ContractForm({
               : 'Enviando...'
             : isRectify
               ? 'Gerar retificação e enviar'
-              : 'Gerar PDF e enviar'}
+              : form.requestSignature !== false
+                ? 'Assinar e enviar'
+                : 'Gerar PDF e enviar'}
         </button>
       </div>
     </form>

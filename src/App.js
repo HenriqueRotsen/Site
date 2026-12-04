@@ -15,6 +15,9 @@ import CookieConsent from './components/CookieConsent';
 const AreaRestrita = lazy(() => import('./pages/area-restrita/AreaRestrita.js').then((m) => ({ default: m.AreaRestrita })));
 const AdminPortal = lazy(() => import('./pages/area-restrita/AdminPortal.js').then((m) => ({ default: m.AdminPortal })));
 const ClientPortal = lazy(() => import('./pages/area-restrita/ClientPortal.js').then((m) => ({ default: m.ClientPortal })));
+const AssinarContrato = lazy(() => import('./pages/publico/AssinarContrato.js').then((m) => ({ default: m.AssinarContrato })));
+const PropostaPublica = lazy(() => import('./pages/publico/PropostaPublica.js').then((m) => ({ default: m.PropostaPublica })));
+const Verificar = lazy(() => import('./pages/publico/Verificar.js').then((m) => ({ default: m.Verificar })));
 
 function AreaLoading() {
   return <div style={{ minHeight: '40vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Carregando...</div>;
@@ -22,14 +25,22 @@ function AreaLoading() {
 
 function AppRoutes() {
   const location = useLocation();
+  // Área logada e documentos abertos por link (assinatura, proposta) não usam o menu do site.
   const isAreaRestrita = location.pathname.startsWith('/area-restrita');
+  const isStandaloneDoc = /^\/(assinar|proposta)\//.test(location.pathname);
+  const hideSiteChrome = isAreaRestrita || isStandaloneDoc;
 
   return (
     <>
       <ScrollToTop />
-      {!isAreaRestrita && <Header />}
+      {!hideSiteChrome && <Header />}
       <Suspense fallback={<AreaLoading />}>
-        {isAreaRestrita ? (
+        {isStandaloneDoc ? (
+          <Routes>
+            <Route path="/assinar/:token" element={<AssinarContrato />} />
+            <Route path="/proposta/:token" element={<PropostaPublica />} />
+          </Routes>
+        ) : isAreaRestrita ? (
           <Routes>
             <Route path="/area-restrita" element={<AreaRestrita />} />
             <Route path="/area-restrita/admin" element={<AdminPortal />} />
@@ -48,12 +59,13 @@ function AppRoutes() {
               <Route path="/termos" element={<Legal page="termos" />} />
               <Route path="/privacidade" element={<Legal page="privacidade" />} />
               <Route path="/cookies" element={<Legal page="cookies" />} />
+              <Route path="/verificar" element={<Verificar />} />
             </Routes>
           </main>
         )}
       </Suspense>
-      {!isAreaRestrita && <Footer />}
-      {!isAreaRestrita && <WhatsAppButton />}
+      {!hideSiteChrome && <Footer />}
+      {!hideSiteChrome && <WhatsAppButton />}
       <CookieConsent />
     </>
   );

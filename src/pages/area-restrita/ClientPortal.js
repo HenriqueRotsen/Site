@@ -1,3 +1,7 @@
+import '../../styles/AreaRestrita.css';
+import '../../styles/AdminShell.css';
+import '../../styles/AdminPages.css';
+import { useNavigate } from 'react-router-dom';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   billingApi,
@@ -14,8 +18,6 @@ import { PortalAuth, PortalAlert, PortalLoading } from './PortalAuth';
 import { OtpInput } from './OtpInput';
 import { ClientShell, AdminPageHeader, StatusBadge, StatCard } from './admin/ClientShell';
 import { InvoicePdfPreviewModal } from './admin/InvoicePdfPreviewModal';
-import '../../styles/AreaRestrita.css';
-import '../../styles/AdminShell.css';
 
 const CLIENT_CNPJ_STORAGE_KEY = 'billing_client_cnpj_digits';
 
@@ -25,6 +27,54 @@ function getCnpjDigits(value) {
 
 function isOpenInvoice(status) {
   return status === 'enviada' || status === 'atrasada';
+}
+
+/** Código Pix "copia e cola" vira botão de copiar; link de pagamento abre em nova aba. */
+function PayButton({ link }) {
+  const [copied, setCopied] = useState(false);
+  if (/^000201/.test(String(link || '').trim())) {
+    return (
+      <button
+        type="button"
+        className="admin-btn admin-btn--sm"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2500);
+          } catch {
+            window.prompt('Copie o código Pix:', link);
+          }
+        }}
+        title="Cole no app do seu banco, na opção Pix copia e cola"
+      >
+        <i className={copied ? 'fas fa-check' : 'fas fa-copy'} aria-hidden="true" /> {copied ? 'Código copiado' : 'Copiar Pix'}
+      </button>
+    );
+  }
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" className="admin-btn admin-btn--sm">
+      Pagar via Pix
+    </a>
+  );
+}
+
+function ContractSignStatus({ contract }) {
+  if (contract.signatureStatus === 'assinado') {
+    return (
+      <span className="sig-pill sig-pill--assinado">
+        <i className="fas fa-check" aria-hidden="true" /> Assinado
+      </span>
+    );
+  }
+  if (contract.signatureStatus === 'pendente') {
+    return (
+      <span className="sig-pill sig-pill--pendente">
+        <i className="far fa-clock" aria-hidden="true" /> Aguardando sua assinatura
+      </span>
+    );
+  }
+  return <StatusBadge status={contract.status} />;
 }
 
 export function ClientPortal() {
@@ -42,6 +92,18 @@ export function ClientPortal() {
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+
+  const navigateTo = useNavigate();
+
+  const handleSignContract = async (contract) => {
+    setError('');
+    try {
+      const { url } = await billingApi.clientContractSignLink(contract.id);
+      navigateTo(`/assinar/${url.split('/assinar/')[1]}`);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   const loadSession = async () => {
     try {
@@ -95,6 +157,7 @@ export function ClientPortal() {
       sessionStorage.setItem(CLIENT_CNPJ_STORAGE_KEY, cnpjDigits);
       setEmailMasked(res.emailMasked || '');
       setMessage(res.message);
+      if (res.devCode) setCode(String(res.devCode));
       setStep('code');
     } catch (err) {
       setError(err.message);
@@ -456,10 +519,15 @@ export function ClientPortal() {
                       <tr key={contract.id}>
                         <td>{contract.number}</td>
                         <td>{formatDate(contract.contractDate)}</td>
-                        <td><StatusBadge status={contract.status} /></td>
+                        <td><ContractSignStatus contract={contract} /></td>
                         <td>
                           {contract.hasPdf && (
                             <div className="admin-table__actions">
+                              {contract.signatureStatus === 'pendente' && (
+                                <button type="button" className="admin-btn admin-btn--sm" onClick={() => handleSignContract(contract)}>
+                                  Assinar
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="admin-btn admin-btn--sm admin-btn--secondary"
@@ -637,14 +705,7 @@ export function ClientPortal() {
                   </button>
                 )}
                 {selectedInvoice.paymentLink && isOpenInvoice(selectedInvoice.status) && (
-                  <a
-                    href={selectedInvoice.paymentLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="admin-btn admin-btn--sm"
-                  >
-                    Pagar via PIX
-                  </a>
+                  <PayButton link={selectedInvoice.paymentLink} />
                 )}
               </div>
               </div>
@@ -698,14 +759,7 @@ export function ClientPortal() {
                               </button>
                             )}
                             {inv.paymentLink && isOpenInvoice(inv.status) && (
-                              <a
-                                href={inv.paymentLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="admin-btn admin-btn--sm"
-                              >
-                                PIX
-                              </a>
+                              <PayButton link={inv.paymentLink} />
                             )}
                           </div>
                         </td>
@@ -815,9 +869,14 @@ export function ClientPortal() {
                           ) : null}
                         </td>
                         <td>{formatDate(contract.contractDate)}</td>
-                        <td><StatusBadge status={contract.status} /></td>
+                        <td><ContractSignStatus contract={contract} /></td>
                         <td>
                           <div className="admin-table__actions">
+                            {contract.signatureStatus === 'pendente' && (
+                              <button type="button" className="admin-btn admin-btn--sm" onClick={() => handleSignContract(contract)}>
+                                Assinar agora
+                              </button>
+                            )}
                             {contract.hasPdf && (
                               <>
                                 <button

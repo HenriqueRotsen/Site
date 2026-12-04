@@ -11,6 +11,11 @@ import { handleAdminNfse } from './routes/admin-nfse.js';
 import { handleAdminContracts } from './routes/admin-contracts.js';
 import { handleAdminContractTemplates } from './routes/admin-contract-templates.js';
 import { handleClientPortal } from './routes/client-portal.js';
+import { handleAdminServices } from './routes/admin-services.js';
+import { handleAdminProposals } from './routes/admin-proposals.js';
+import { handlePublicProposals } from './routes/public-proposals.js';
+import { handlePublicSign } from './routes/public-sign.js';
+import { handleAdminTimeline } from './routes/admin-timeline.js';
 import { handleCron } from './cron.js';
 
 async function route(request, env) {
@@ -27,6 +32,10 @@ async function route(request, env) {
   }
 
   const handlers = [
+    handlePublicSign,
+    handlePublicProposals,
+    handleAdminProposals,
+    handleAdminTimeline,
     handleAdminAuth,
     handleClientAuth,
     handleClientPortal,
@@ -36,6 +45,7 @@ async function route(request, env) {
     handleAdminNfse,
     handleAdminContractTemplates,
     handleAdminContracts,
+    handleAdminServices,
     handleAdminDashboard,
     handleAdminCnpjLookup,
   ];

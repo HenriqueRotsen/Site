@@ -1,18 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
+import { TemplateVariablesModal, QUICK_VARIABLES } from './TemplateVariablesModal';
 import {
   renameKeyInBody,
   stripKeyFromBody,
   syncVariablesFromBody,
 } from '../../../utils/templateVarSync';
-
-const VAR_TYPES = [
-  { value: 'text', label: 'Texto' },
-  { value: 'textarea', label: 'Texto longo' },
-  { value: 'date', label: 'Data' },
-  { value: 'money', label: 'Dinheiro' },
-  { value: 'number', label: 'Número' },
-  { value: 'select', label: 'Lista' },
-];
 
 const BLOCK_SHORTCUTS = [
   {
@@ -30,15 +22,30 @@ const BLOCK_SHORTCUTS = [
     label: 'Checklist',
     snippet: '[CHECKLIST]\nItem a conferir\nOutro item\n[/CHECKLIST]\n\n',
   },
-  {
-    id: 'signatures',
-    label: 'Assinaturas',
-    snippet:
-      '[SIGNATURES]\nCONTRATADA\nNome: {{issuerCivilName}}\nCNPJ: {{issuerDocument}}\n---\nCONTRATANTE\nRazão social: {{clientLegalName}}\nNome do representante: {{clientRepresentativeName}}\n---\nTESTEMUNHAS\nNome: ________________________________\nCPF: _________________________________\n[/SIGNATURES]\n\n',
-  },
+];
+
+const PROPOSAL_SHORTCUTS = [
+  { id: 'section', label: 'Seção', snippet: '# Título da seção\n' },
+  { id: 'list', label: 'Lista', snippet: '- Item\n- Outro item\n' },
+];
+
+export const PROPOSAL_AUTO_FIELDS = [
+  ['prospectName', 'Nome do contato'],
+  ['prospectCompany', 'Empresa'],
+  ['serviceName', 'Serviço'],
+  ['serviceDescription', 'Descrição do serviço'],
+  ['serviceDeliverables', 'Entregas (lista)'],
+  ['priceSummary', 'Resumo do investimento'],
+  ['setupFee', 'Implantação / valor'],
+  ['recurringFee', 'Mensalidade'],
+  ['deliveryWeeks', 'Prazo (semanas)'],
+  ['validUntil', 'Válida até'],
+  ['proposalNumber', 'Nº da proposta'],
+  ['issuerName', 'Seu nome'],
 ];
 
 export const emptyTemplateForm = {
+  kind: 'contrato',
   name: '',
   description: '',
   bodyTemplate: '',
@@ -76,6 +83,7 @@ export function ContractTemplateForm({
   isEdit = false,
 }) {
   const bodyRef = useRef(null);
+  const [varsOpen, setVarsOpen] = useState(false);
 
   const applyBody = (nextBody, variables = form.variables) => {
     setForm((prev) => ({
@@ -193,119 +201,28 @@ export function ContractTemplateForm({
                 placeholder="Uso interno: quando usar este modelo"
               />
             </div>
+            <div className="admin-field" style={{ gridColumn: '1 / -1' }}>
+              <label>Tipo de modelo</label>
+              <div className="tpl-kind" role="radiogroup" aria-label="Tipo de modelo">
+                {[
+                  ['contrato', 'Contrato', 'Enviado para assinatura eletrônica'],
+                  ['proposta', 'Proposta', 'Enviada a interessados, com aceite online'],
+                ].map(([key, label, hint]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={(form.kind || 'contrato') === key}
+                    className={`svc-billing-option${(form.kind || 'contrato') === key ? ' is-active' : ''}`}
+                    onClick={() => setForm({ ...form, kind: key })}
+                  >
+                    <strong>{label}</strong>
+                    <small>{hint}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <section className="nfse-card">
-        <header className="nfse-card__header">
-          <h3>Variáveis</h3>
-        </header>
-        <div className="nfse-card__body">
-          <div className="admin-table-wrap tpl-var-table-wrap">
-            <table className="admin-table tpl-var-table">
-              <thead>
-                <tr>
-                  <th>Rótulo</th>
-                  <th>Chave</th>
-                  <th>Tipo</th>
-                  <th>Padrão</th>
-                  <th>Obrig.</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {form.variables.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ color: '#6b6b6b' }}>
-                      Nenhuma variável no texto. Use {'{{chave}}'} ou adicione abaixo.
-                    </td>
-                  </tr>
-                ) : (
-                  form.variables.map((variable, idx) => (
-                    <tr key={`var-${variable.key || idx}`}>
-                      <td>
-                        <input
-                          className="tpl-var-input"
-                          value={variable.label}
-                          onChange={(e) => updateVar(idx, 'label', e.target.value)}
-                          placeholder="Rótulo"
-                          required
-                        />
-                      </td>
-                      <td>
-                        <div className="tpl-var-key-cell">
-                          <input
-                            className="tpl-var-input tpl-var-input--mono"
-                            value={variable.key}
-                            onChange={(e) => updateVar(idx, 'key', e.target.value)}
-                            onBlur={() =>
-                              setForm((prev) => {
-                                const variables = [...prev.variables];
-                                variables[idx] = { ...variables[idx], keyLocked: true };
-                                return { ...prev, variables };
-                              })
-                            }
-                            required
-                            spellCheck={false}
-                          />
-                          <button
-                            type="button"
-                            className="admin-btn admin-btn--sm admin-btn--secondary"
-                            title="Inserir no texto"
-                            onClick={() => insertPlaceholder(variable.key)}
-                          >
-                            {'{{}}'}
-                          </button>
-                        </div>
-                      </td>
-                      <td>
-                        <select
-                          className="tpl-var-select"
-                          value={variable.type}
-                          onChange={(e) => updateVar(idx, 'type', e.target.value)}
-                        >
-                          {VAR_TYPES.map((t) => (
-                            <option key={t.value} value={t.value}>{t.label}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <input
-                          className="tpl-var-input"
-                          value={variable.defaultValue || ''}
-                          onChange={(e) => updateVar(idx, 'defaultValue', e.target.value)}
-                          placeholder="—"
-                        />
-                      </td>
-                      <td className="tpl-var-check-cell">
-                        <label className="tpl-var-check">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(variable.required)}
-                            onChange={(e) => updateVar(idx, 'required', e.target.checked)}
-                          />
-                          <span className="tpl-var-check__box" aria-hidden="true" />
-                        </label>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn--sm admin-btn--danger"
-                          onClick={() => removeVar(idx)}
-                        >
-                          Remover
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          <button type="button" className="admin-btn admin-btn--secondary admin-btn--sm" onClick={addVar}>
-            Adicionar variável
-          </button>
         </div>
       </section>
 
@@ -317,7 +234,7 @@ export function ContractTemplateForm({
           <div className="tpl-block-shortcuts">
             <span className="tpl-block-shortcuts__label">Inserir bloco</span>
             <div className="tpl-block-shortcuts__list">
-              {BLOCK_SHORTCUTS.map((block) => (
+              {(form.kind === 'proposta' ? PROPOSAL_SHORTCUTS : BLOCK_SHORTCUTS).map((block) => (
                 <button
                   key={block.id}
                   type="button"
@@ -329,6 +246,56 @@ export function ContractTemplateForm({
               ))}
             </div>
           </div>
+          {/\[SIGNATURES\][\s\S]*?\[\/SIGNATURES\]/i.test(form.bodyTemplate || '') && (
+            <div className="admin-alert admin-alert--info tpl-sig-note">
+              <span>
+                A seção de assinaturas agora é automática: o contrato sai assinado eletronicamente, com as partes e o registro no
+                final. O bloco de assinaturas deste texto é ignorado.
+              </span>
+              <button
+                type="button"
+                className="admin-btn admin-btn--sm"
+                onClick={() => applyBody(String(form.bodyTemplate).replace(/\n*\[SIGNATURES\][\s\S]*?\[\/SIGNATURES\]\n*/gi, '\n\n').trim() + '\n')}
+              >
+                Remover bloco
+              </button>
+            </div>
+          )}
+          <div className="tpl-vars-bar">
+            <span className="tpl-block-shortcuts__label">Atalhos</span>
+            <div className="tpl-vars-bar__chips">
+              {(QUICK_VARIABLES[form.kind === 'proposta' ? 'proposta' : 'contrato']).map(([key, label]) => (
+                <button key={key} type="button" className="tpl-chip" title={`Insere {{${key}}}`} onClick={() => insertPlaceholder(key)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="tpl-vars-btn" onClick={() => setVarsOpen(true)}>
+              <span aria-hidden="true">{'{ }'}</span> Todas as variáveis
+              <span className="tpl-vars-btn__count">{form.variables.length}</span>
+            </button>
+          </div>
+          {varsOpen && (
+            <TemplateVariablesModal
+              kind={form.kind === 'proposta' ? 'proposta' : 'contrato'}
+              variables={form.variables}
+              onInsert={(key) => {
+                setVarsOpen(false);
+                insertPlaceholder(key);
+              }}
+              onUpdate={updateVar}
+              onLockKey={(idx) =>
+                setForm((prev) => {
+                  const variables = [...prev.variables];
+                  variables[idx] = { ...variables[idx], keyLocked: true };
+                  return { ...prev, variables };
+                })
+              }
+              onAdd={addVar}
+              onRemove={removeVar}
+              onClose={() => setVarsOpen(false)}
+            />
+          )}
           <div className="admin-field">
             <textarea
               ref={bodyRef}

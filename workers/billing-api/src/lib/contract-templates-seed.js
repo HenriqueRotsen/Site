@@ -127,27 +127,6 @@ CLÁUSULA 16ª — DO ACEITE
 LOCAL E DATA
 {{city}}, {{contractDay}} de {{contractMonthName}} de {{contractYear}}.
 
-[SIGNATURES]
-CONTRATADA
-Nome: {{issuerCivilName}}
-Nome empresarial: {{issuerLegalName}}
-CNPJ: {{issuerDocument}}
-CPF: {{issuerCpf}}
-E-mail: {{issuerEmail}}
----
-CONTRATANTE
-Razão social: {{clientLegalName}}
-Nome do representante: {{clientRepresentativeName}}
-CPF: {{clientRepresentativeCpf}}
-Cargo: {{clientRepresentativeRole}}
----
-TESTEMUNHAS
-Nome: ________________________________
-CPF: _________________________________
-Nome: ________________________________
-CPF: _________________________________
-[/SIGNATURES]
-
 ANEXO I — RESUMO COMERCIAL
 
 [TABLE]
@@ -277,27 +256,6 @@ CLÁUSULA 11ª — DO ACEITE
 
 LOCAL E DATA
 {{city}}, {{contractDay}} de {{contractMonthName}} de {{contractYear}}.
-
-[SIGNATURES]
-CONTRATADA
-Nome: {{issuerCivilName}}
-Nome empresarial: {{issuerLegalName}}
-CNPJ: {{issuerDocument}}
-CPF: {{issuerCpf}}
-E-mail: {{issuerEmail}}
----
-CONTRATANTE
-Razão social: {{clientLegalName}}
-Nome do representante: {{clientRepresentativeName}}
-CPF: {{clientRepresentativeCpf}}
-Cargo: {{clientRepresentativeRole}}
----
-TESTEMUNHAS
-Nome: ________________________________
-CPF: _________________________________
-Nome: ________________________________
-CPF: _________________________________
-[/SIGNATURES]
 
 ANEXO I — RESUMO COMERCIAL
 

@@ -32,6 +32,20 @@ const SYSTEM_PARTY_KEYS = new Set([
   'clientCityUf',
   'clientEmail',
   'clientPhone',
+  // Variáveis automáticas das propostas
+  'prospectName',
+  'prospectCompany',
+  'proposalNumber',
+  'proposalDate',
+  'validUntil',
+  'serviceName',
+  'serviceDescription',
+  'serviceDeliverables',
+  'setupFee',
+  'recurringFee',
+  'recurringPeriodLabel',
+  'priceSummary',
+  'deliveryWeeks',
 ]);
 
 const DERIVED_ONLY_KEYS = new Set([

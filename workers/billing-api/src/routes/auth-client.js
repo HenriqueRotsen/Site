@@ -3,7 +3,7 @@ import { otpCode, sha256Hex, uuid, nowIso, addMinutes } from '../lib/crypto.js';
 import { validateCnpj, cnpjHash, normalizeCnpj } from '../lib/cnpj.js';
 import { createSession, destroySession, getSession, sessionCookie, sessionHours, clearSessionCookie, requireClient } from '../lib/session.js';
 import { audit, checkRateLimit } from '../lib/audit.js';
-import { sendEmail, otpEmailHtml } from '../lib/email.js';
+import { otpEmailHtml, deliverEmail, isDevMail } from '../lib/email.js';
 
 function maskEmail(email) {
   const value = String(email || '').trim();
@@ -55,11 +55,11 @@ export async function handleClientAuth(request, env, origin, path) {
       .bind(uuid(), client.id, codeHash, expiresAt, ip)
       .run();
 
-    if (!env.RESEND_API_KEY) {
+    if (!env.RESEND_API_KEY && !isDevMail(env)) {
       return json({ error: 'Serviço de e-mail não configurado.' }, 500, origin);
     }
 
-    await sendEmail(env.RESEND_API_KEY, {
+    await deliverEmail(env, {
       from: env.FROM_EMAIL,
       to: client.billing_email,
       subject: 'Código de acesso — Área do cliente',
@@ -79,7 +79,10 @@ export async function handleClientAuth(request, env, origin, path) {
       {
         ok: true,
         emailMasked,
-        message: `Enviamos um código para ${emailMasked}.`,
+        message: isDevMail(env)
+          ? 'Modo local: use o código de desenvolvimento (e-mail não configurado).'
+          : `Enviamos um código para ${emailMasked}.`,
+        ...(isDevMail(env) ? { devCode: code } : {}),
       },
       200,
       origin
