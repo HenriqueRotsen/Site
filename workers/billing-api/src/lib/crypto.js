@@ -8,9 +8,17 @@ export function randomToken(bytes = 32) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Código de 6 dígitos uniforme (amostragem por rejeição, sem viés de módulo). */
 export function otpCode() {
-  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-  return String(n).padStart(6, '0');
+  const RANGE = 1000000;
+  const LIMIT = Math.floor(0x100000000 / RANGE) * RANGE; // maior múltiplo de 10^6 abaixo de 2^32
+  const buf = new Uint32Array(1);
+  let n;
+  do {
+    crypto.getRandomValues(buf);
+    n = buf[0];
+  } while (n >= LIMIT);
+  return String(n % RANGE).padStart(6, '0');
 }
 
 export async function sha256Hex(value) {

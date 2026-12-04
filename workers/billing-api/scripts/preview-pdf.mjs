@@ -1,4 +1,5 @@
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
@@ -66,8 +67,9 @@ try {
     printBackground: true,
     margin: { top: '0', right: '0', bottom: '0', left: '0' },
   });
-  writeFileSync('/tmp/fatura-preview.pdf', bytes);
-  console.log('Gerado: /tmp/fatura-preview.pdf');
+  const outPath = join(mkdtempSync(join(tmpdir(), 'fatura-preview-')), 'fatura-preview.pdf');
+  writeFileSync(outPath, bytes, { mode: 0o600 });
+  console.log(`Gerado: ${outPath}`);
 } finally {
   await browser.close();
 }

@@ -1,4 +1,5 @@
 import { json, readJson, corsHeaders } from '../lib/http.js';
+import { isEmail } from '../lib/validate.js';
 import { uuid, nowIso, randomToken, sha256Hex, addHours } from '../lib/crypto.js';
 import { requireAdmin } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
@@ -39,7 +40,6 @@ import {
 import { resolveIssuer, issuerAsEnv } from '../lib/issuer.js';
 
 const CONTRACT_CONTACT_EMAIL = 'contato@henriquerotsen.com.br';
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function contractIssuerEnv(env) {
   return issuerAsEnv(await resolveIssuer(env, env.DB), env);
@@ -57,14 +57,14 @@ function bytesToBase64(bytes) {
 
 function parseEmailList(raw) {
   if (Array.isArray(raw)) {
-    return [...new Set(raw.map((e) => String(e || '').trim().toLowerCase()).filter((e) => EMAIL_RE.test(e)))];
+    return [...new Set(raw.map((e) => String(e || '').trim().toLowerCase()).filter((e) => isEmail(e)))];
   }
   return [
     ...new Set(
       String(raw || '')
         .split(/[,;\n]+/)
         .map((e) => e.trim().toLowerCase())
-        .filter((e) => EMAIL_RE.test(e))
+        .filter((e) => isEmail(e))
     ),
   ];
 }
@@ -479,7 +479,7 @@ export async function handleAdminContracts(request, env, origin, path) {
     const input = parseContractInput(body);
 
     if (!input.clientId) return json({ error: 'Cliente é obrigatório.' }, 400, origin);
-    if (!input.sendEmail || !EMAIL_RE.test(input.sendEmail)) {
+    if (!input.sendEmail || !isEmail(input.sendEmail)) {
       return json({ error: 'E-mail do destinatário inválido.' }, 400, origin);
     }
     if (!input.contractDate) {
@@ -674,7 +674,7 @@ export async function handleAdminContracts(request, env, origin, path) {
       templateId: body.templateId || existing.template_id,
     });
 
-    if (!input.sendEmail || !EMAIL_RE.test(input.sendEmail)) {
+    if (!input.sendEmail || !isEmail(input.sendEmail)) {
       return json({ error: 'E-mail do destinatário inválido.' }, 400, origin);
     }
     if (!input.contractDate) {
@@ -861,7 +861,7 @@ export async function handleAdminContracts(request, env, origin, path) {
     const to = String(body?.sendEmail || row.send_email || '')
       .trim()
       .toLowerCase();
-    if (!to || !EMAIL_RE.test(to)) {
+    if (!to || !isEmail(to)) {
       return json({ error: 'E-mail do destinatário inválido.' }, 400, origin);
     }
     const ccEmails =

@@ -19,7 +19,6 @@ import { OtpInput } from './OtpInput';
 import { ClientShell, AdminPageHeader, StatusBadge, StatCard } from './admin/ClientShell';
 import { InvoicePdfPreviewModal } from './admin/InvoicePdfPreviewModal';
 
-const CLIENT_CNPJ_STORAGE_KEY = 'billing_client_cnpj_digits';
 
 function getCnpjDigits(value) {
   return String(value || '').replace(/\D/g, '');
@@ -154,7 +153,6 @@ export function ClientPortal() {
     const cnpjDigits = getCnpjDigits(cnpj);
     try {
       const res = await billingApi.clientRequestCode(cnpjDigits);
-      sessionStorage.setItem(CLIENT_CNPJ_STORAGE_KEY, cnpjDigits);
       setEmailMasked(res.emailMasked || '');
       setMessage(res.message);
       if (res.devCode) setCode(String(res.devCode));
@@ -167,7 +165,7 @@ export function ClientPortal() {
   const handleVerify = async (e, codeOverride) => {
     if (e?.preventDefault) e.preventDefault();
     setError('');
-    const cnpjDigits = getCnpjDigits(cnpj) || sessionStorage.getItem(CLIENT_CNPJ_STORAGE_KEY) || '';
+    const cnpjDigits = getCnpjDigits(cnpj);
     const codeValue = String(codeOverride ?? code).replace(/\D/g, '');
     if (cnpjDigits.length !== 14) {
       setError('CNPJ não encontrado nesta sessão. Volte e informe o CNPJ novamente.');
@@ -179,7 +177,6 @@ export function ClientPortal() {
     }
     try {
       const data = await billingApi.clientVerifyCode(cnpjDigits, codeValue);
-      sessionStorage.removeItem(CLIENT_CNPJ_STORAGE_KEY);
       setClient(data.client);
       const [inv, nfse, contractsData] = await Promise.all([
         billingApi.clientInvoices(),
@@ -199,7 +196,7 @@ export function ClientPortal() {
   const handleResendCode = async () => {
     setError('');
     setMessage('');
-    const cnpjDigits = getCnpjDigits(cnpj) || sessionStorage.getItem(CLIENT_CNPJ_STORAGE_KEY) || '';
+    const cnpjDigits = getCnpjDigits(cnpj);
     if (cnpjDigits.length !== 14) {
       setError('Informe o CNPJ novamente.');
       setStep('cnpj');
@@ -207,7 +204,6 @@ export function ClientPortal() {
     }
     try {
       const res = await billingApi.clientRequestCode(cnpjDigits);
-      sessionStorage.setItem(CLIENT_CNPJ_STORAGE_KEY, cnpjDigits);
       setCode('');
       setEmailMasked(res.emailMasked || '');
       setMessage(res.message);
@@ -307,7 +303,7 @@ export function ClientPortal() {
   };
 
   const storedCnpjMasked = maskCnpjDisplay(
-    getCnpjDigits(cnpj) || sessionStorage.getItem(CLIENT_CNPJ_STORAGE_KEY) || ''
+    getCnpjDigits(cnpj)
   );
 
   if (step === 'loading') {

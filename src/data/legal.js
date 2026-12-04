@@ -29,12 +29,6 @@ export const COOKIE_TABLE = {
       duration: 'Até você limpar o navegador',
     },
     {
-      name: 'billing_client_cnpj_digits',
-      type: 'Essencial (armazenamento da sessão)',
-      purpose: 'Guarda o CNPJ informado só enquanto você digita o código de acesso.',
-      duration: 'Apagado ao entrar ou fechar a aba',
-    },
-    {
       name: '_ga, _ga_*',
       type: 'Análise (opcional)',
       purpose: 'Google Analytics: estatísticas anônimas de visitas, como páginas vistas e tipo de dispositivo.',
@@ -59,12 +53,6 @@ export const COOKIE_TABLE = {
       type: 'Essential (local storage)',
       purpose: 'Remembers your language (Portuguese or English).',
       duration: 'Until you clear your browser',
-    },
-    {
-      name: 'billing_client_cnpj_digits',
-      type: 'Essential (session storage)',
-      purpose: 'Keeps the CNPJ you entered only while you type the access code.',
-      duration: 'Deleted when you sign in or close the tab',
     },
     {
       name: '_ga, _ga_*',
