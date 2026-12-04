@@ -329,7 +329,8 @@ export function isDevMail(env) {
 
 export async function deliverEmail(env, payload) {
   if (isDevMail(env)) {
-    console.log(`[dev-mail] para ${payload.to}: ${payload.subject}`);
+    // Não registra códigos de acesso no log: dígitos do assunto são mascarados.
+    console.log(`[dev-mail] para ${payload.to}: ${String(payload.subject || '').replace(/\d{4,}/g, '••••••')}`);
     return { dev: true };
   }
   if (!env.RESEND_API_KEY) throw new Error('Serviço de e-mail não configurado.');
