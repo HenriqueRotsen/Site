@@ -1,0 +1,204 @@
+{
+  "max-cultural": [
+    {
+      "file": "01-hub-suite.jpg",
+      "title_pt": "Hub da suíte MAX",
+      "title_en": "MAX suite hub",
+      "kind": "desktop"
+    },
+    {
+      "file": "02-financeiro-projetos.jpg",
+      "title_pt": "Financeiro: projetos e planejamento",
+      "title_en": "Finance: projects and planning",
+      "kind": "desktop"
+    },
+    {
+      "file": "03-financeiro-banco-de-precos.jpg",
+      "title_pt": "Financeiro: banco de preços de fornecedores",
+      "title_en": "Finance: supplier price database",
+      "kind": "desktop"
+    },
+    {
+      "file": "04-indicadores-analise.jpg",
+      "title_pt": "Indicadores: análise por ação e perfil sociodemográfico",
+      "title_en": "Indicators: per-action analysis and demographics",
+      "kind": "desktop"
+    },
+    {
+      "file": "05-indicadores-acompanhamento.jpg",
+      "title_pt": "Indicadores: acompanhamento dos projetos",
+      "title_en": "Indicators: project tracking",
+      "kind": "desktop"
+    },
+    {
+      "file": "06-auditoria-inicio.jpg",
+      "title_pt": "Auditoria: espelho do SALIC",
+      "title_en": "Audit: SALIC mirror",
+      "kind": "desktop"
+    },
+    {
+      "file": "07-mobile-hub.jpg",
+      "title_pt": "Hub no celular",
+      "title_en": "Hub on mobile",
+      "kind": "mobile"
+    }
+  ],
+  "aika-core": [
+    {
+      "file": "01-hub-modulos.jpg",
+      "title_pt": "Hub de módulos do ERP",
+      "title_en": "ERP module hub",
+      "kind": "desktop"
+    },
+    {
+      "file": "02-crm-pipeline.jpg",
+      "title_pt": "CRM: pipeline de leads",
+      "title_en": "CRM: lead pipeline",
+      "kind": "desktop"
+    },
+    {
+      "file": "03-producao-kanban.jpg",
+      "title_pt": "Produção editorial em Kanban",
+      "title_en": "Editorial production Kanban",
+      "kind": "desktop"
+    },
+    {
+      "file": "04-acervo-obras.jpg",
+      "title_pt": "Acervo: catálogo de obras",
+      "title_en": "Catalog: titles",
+      "kind": "desktop"
+    },
+    {
+      "file": "05-financeiro-dre.jpg",
+      "title_pt": "Financeiro: DRE gerencial",
+      "title_en": "Finance: management P&L",
+      "kind": "desktop"
+    },
+    {
+      "file": "06-mobile-hub.jpg",
+      "title_pt": "Hub no celular",
+      "title_en": "Hub on mobile",
+      "kind": "mobile"
+    }
+  ],
+  "aika-loja": [
+    {
+      "file": "01-catalogo.jpg",
+      "title_pt": "Loja de livros: página inicial",
+      "title_en": "Bookstore: home page",
+      "kind": "desktop"
+    },
+    {
+      "file": "02-vitrine-capas.jpg",
+      "title_pt": "Vitrine do catálogo por capas",
+      "title_en": "Catalog cover showcase",
+      "kind": "desktop"
+    },
+    {
+      "file": "03-pagina-do-livro.jpg",
+      "title_pt": "Página do livro",
+      "title_en": "Book page",
+      "kind": "desktop"
+    },
+    {
+      "file": "04-carrinho.jpg",
+      "title_pt": "Carrinho de compras",
+      "title_en": "Shopping cart",
+      "kind": "desktop"
+    },
+    {
+      "file": "05-checkout.jpg",
+      "title_pt": "Checkout",
+      "title_en": "Checkout",
+      "kind": "desktop"
+    },
+    {
+      "file": "06-mobile-catalogo.jpg",
+      "title_pt": "Loja no celular",
+      "title_en": "Store on mobile",
+      "kind": "mobile"
+    }
+  ],
+  "leticia": [
+    {
+      "file": "01-landing.jpg",
+      "title_pt": "Landing page da nutricionista",
+      "title_en": "Nutritionist landing page",
+      "kind": "desktop"
+    },
+    {
+      "file": "02-lista-de-espera.jpg",
+      "title_pt": "Lista de espera com consulta de posição",
+      "title_en": "Waitlist with position lookup",
+      "kind": "desktop"
+    },
+    {
+      "file": "03-paciente-inicio.jpg",
+      "title_pt": "Área da paciente: início",
+      "title_en": "Patient area: home",
+      "kind": "desktop"
+    },
+    {
+      "file": "04-admin-dashboard.jpg",
+      "title_pt": "Área da nutricionista: dashboard",
+      "title_en": "Nutritionist area: dashboard",
+      "kind": "desktop"
+    },
+    {
+      "file": "05-admin-fila-de-espera.jpg",
+      "title_pt": "Gestão da fila de espera",
+      "title_en": "Waitlist management",
+      "kind": "desktop"
+    },
+    {
+      "file": "06-mobile-paciente-inicio.jpg",
+      "title_pt": "Área da paciente no celular",
+      "title_en": "Patient area on mobile",
+      "kind": "mobile"
+    }
+  ],
+  "nina": [
+    {
+      "file": "01-landing.jpg",
+      "title_pt": "Landing page da ginecologista",
+      "title_en": "Gynecologist landing page",
+      "kind": "desktop"
+    },
+    {
+      "file": "02-paciente-inicio.jpg",
+      "title_pt": "Área da paciente: início",
+      "title_en": "Patient area: home",
+      "kind": "desktop"
+    },
+    {
+      "file": "03-paciente-jornada.jpg",
+      "title_pt": "Jornada do tratamento",
+      "title_en": "Treatment journey",
+      "kind": "desktop"
+    },
+    {
+      "file": "04-medica-dashboard.jpg",
+      "title_pt": "Área da médica: dashboard",
+      "title_en": "Doctor area: dashboard",
+      "kind": "desktop"
+    },
+    {
+      "file": "05-medica-consultas.jpg",
+      "title_pt": "Área da médica: consultas",
+      "title_en": "Doctor area: appointments",
+      "kind": "desktop"
+    },
+    {
+      "file": "06-mobile-landing.jpg",
+      "title_pt": "Landing page no celular",
+      "title_en": "Landing page on mobile",
+      "kind": "mobile"
+    },
+    {
+      "file": "07-mobile-jornada.jpg",
+      "title_pt": "Jornada no celular",
+      "title_en": "Journey on mobile",
+      "kind": "mobile"
+    }
+  ]
+}

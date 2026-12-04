@@ -1,5 +1,5 @@
 import { json, noContent } from './lib/http.js';
-import { cleanupExpiredSessions } from './lib/session.js';
+import { cleanupExpiredSessions, renewSessionIfNeeded } from './lib/session.js';
 import { handleAdminAuth } from './routes/auth-admin.js';
 import { handleClientAuth } from './routes/auth-client.js';
 import { handleAdminClients } from './routes/admin-clients.js';
@@ -11,6 +11,11 @@ import { handleAdminNfse } from './routes/admin-nfse.js';
 import { handleAdminContracts } from './routes/admin-contracts.js';
 import { handleAdminContractTemplates } from './routes/admin-contract-templates.js';
 import { handleClientPortal } from './routes/client-portal.js';
+import { handleAdminServices } from './routes/admin-services.js';
+import { handleAdminProposals } from './routes/admin-proposals.js';
+import { handlePublicProposals } from './routes/public-proposals.js';
+import { handlePublicSign } from './routes/public-sign.js';
+import { handleAdminTimeline } from './routes/admin-timeline.js';
 import { handleCron } from './cron.js';
 
 async function route(request, env) {
@@ -27,6 +32,10 @@ async function route(request, env) {
   }
 
   const handlers = [
+    handlePublicSign,
+    handlePublicProposals,
+    handleAdminProposals,
+    handleAdminTimeline,
     handleAdminAuth,
     handleClientAuth,
     handleClientPortal,
@@ -36,6 +45,7 @@ async function route(request, env) {
     handleAdminNfse,
     handleAdminContractTemplates,
     handleAdminContracts,
+    handleAdminServices,
     handleAdminDashboard,
     handleAdminCnpjLookup,
   ];
@@ -52,7 +62,17 @@ export default {
   async fetch(request, env, ctx) {
     try {
       ctx.waitUntil(cleanupExpiredSessions(env.DB));
-      return await route(request, env);
+      const renewedCookie =
+        request.method === 'OPTIONS' ? null : await renewSessionIfNeeded(env.DB, request, env);
+      const response = await route(request, env);
+      // Sessão deslizante: reenvia o cookie com a nova validade, exceto quando a rota já
+      // mexeu no cookie (login/logout).
+      if (renewedCookie && !response.headers.has('Set-Cookie')) {
+        const renewed = new Response(response.body, response);
+        renewed.headers.append('Set-Cookie', renewedCookie);
+        return renewed;
+      }
+      return response;
     } catch (err) {
       console.error('billing-api error:', err);
       const origin = request.headers.get('Origin') || '';

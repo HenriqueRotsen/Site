@@ -1,3 +1,7 @@
+import '../../styles/AreaRestrita.css';
+import '../../styles/AdminShell.css';
+import '../../styles/AdminPages.css';
+import { useNavigate } from 'react-router-dom';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   billingApi,
@@ -10,12 +14,10 @@ import {
   nfsePdfFilename,
   contractPdfFilename,
 } from '../../api/billing';
-import { AreaRestritaLayout, AreaCard, AreaBack } from './AreaRestritaLayout';
+import { PortalAuth, PortalAlert, PortalLoading } from './PortalAuth';
 import { OtpInput } from './OtpInput';
 import { ClientShell, AdminPageHeader, StatusBadge, StatCard } from './admin/ClientShell';
 import { InvoicePdfPreviewModal } from './admin/InvoicePdfPreviewModal';
-import '../../styles/AreaRestrita.css';
-import '../../styles/AdminShell.css';
 
 const CLIENT_CNPJ_STORAGE_KEY = 'billing_client_cnpj_digits';
 
@@ -25,6 +27,54 @@ function getCnpjDigits(value) {
 
 function isOpenInvoice(status) {
   return status === 'enviada' || status === 'atrasada';
+}
+
+/** Código Pix "copia e cola" vira botão de copiar; link de pagamento abre em nova aba. */
+function PayButton({ link }) {
+  const [copied, setCopied] = useState(false);
+  if (/^000201/.test(String(link || '').trim())) {
+    return (
+      <button
+        type="button"
+        className="admin-btn admin-btn--sm"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2500);
+          } catch {
+            window.prompt('Copie o código Pix:', link);
+          }
+        }}
+        title="Cole no app do seu banco, na opção Pix copia e cola"
+      >
+        <i className={copied ? 'fas fa-check' : 'fas fa-copy'} aria-hidden="true" /> {copied ? 'Código copiado' : 'Copiar Pix'}
+      </button>
+    );
+  }
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" className="admin-btn admin-btn--sm">
+      Pagar via Pix
+    </a>
+  );
+}
+
+function ContractSignStatus({ contract }) {
+  if (contract.signatureStatus === 'assinado') {
+    return (
+      <span className="sig-pill sig-pill--assinado">
+        <i className="fas fa-check" aria-hidden="true" /> Assinado
+      </span>
+    );
+  }
+  if (contract.signatureStatus === 'pendente') {
+    return (
+      <span className="sig-pill sig-pill--pendente">
+        <i className="far fa-clock" aria-hidden="true" /> Aguardando sua assinatura
+      </span>
+    );
+  }
+  return <StatusBadge status={contract.status} />;
 }
 
 export function ClientPortal() {
@@ -42,6 +92,18 @@ export function ClientPortal() {
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+
+  const navigateTo = useNavigate();
+
+  const handleSignContract = async (contract) => {
+    setError('');
+    try {
+      const { url } = await billingApi.clientContractSignLink(contract.id);
+      navigateTo(`/assinar/${url.split('/assinar/')[1]}`);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   const loadSession = async () => {
     try {
@@ -95,6 +157,7 @@ export function ClientPortal() {
       sessionStorage.setItem(CLIENT_CNPJ_STORAGE_KEY, cnpjDigits);
       setEmailMasked(res.emailMasked || '');
       setMessage(res.message);
+      if (res.devCode) setCode(String(res.devCode));
       setStep('code');
     } catch (err) {
       setError(err.message);
@@ -248,72 +311,83 @@ export function ClientPortal() {
   );
 
   if (step === 'loading') {
-    return <div className="admin-loading">Carregando...</div>;
+    return <PortalLoading />;
   }
 
-  if (step === 'cnpj' || step === 'code') {
+  if (step === 'cnpj') {
     return (
-      <AreaRestritaLayout>
-        <AreaBack />
-        {step === 'cnpj' && (
-          <AreaCard mark>
-            <h2>Portal do cliente</h2>
-            <p className="area-lead">
-              Informe o CNPJ cadastrado. Enviaremos um código de acesso ao e-mail de faturamento.
-            </p>
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleRequestCode}>
-              <label htmlFor="cnpj">CNPJ</label>
-              <input
-                id="cnpj"
-                value={cnpj}
-                onChange={(e) => setCnpj(maskCnpjInput(e.target.value))}
-                placeholder="00.000.000/0000-00"
-                required
-              />
-              <button type="submit" className="area-btn">Enviar código</button>
-            </form>
-          </AreaCard>
-        )}
-        {step === 'code' && (
-          <AreaCard mark>
-            <h2>Código de acesso</h2>
-            <p className="area-lead">CNPJ: {storedCnpjMasked}</p>
-            {emailMasked ? (
-              <p className="area-lead">
-                Enviamos o código para <strong>{emailMasked}</strong>.
-              </p>
-            ) : (
-              <p className="area-lead">
-                Se o CNPJ estiver cadastrado, enviamos o código ao e-mail de faturamento.
-              </p>
-            )}
-            {message && <div className="area-alert area-alert-success">{message}</div>}
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleVerify}>
-              <label htmlFor="client-otp">Código de 6 dígitos</label>
-              <OtpInput
-                id="client-otp"
-                value={code}
-                onChange={(next) => {
-                  setCode(next);
-                  if (next.length === 6) {
-                    handleVerify(null, next);
-                  }
-                }}
-                autoFocus
-              />
-              <button type="submit" className="area-btn" disabled={code.length !== 6}>Entrar</button>
-              <button type="button" className="area-btn area-btn-secondary" style={{ marginLeft: 8 }} onClick={handleResendCode}>
-                Reenviar código
-              </button>
-              <button type="button" className="area-btn area-btn-secondary" style={{ marginLeft: 8 }} onClick={() => setStep('cnpj')}>
-                Voltar
-              </button>
-            </form>
-          </AreaCard>
-        )}
-      </AreaRestritaLayout>
+      <PortalAuth
+        tab="cliente"
+        title="Portal do cliente"
+        subtitle="Informe o CNPJ cadastrado. Enviaremos um código de acesso ao e-mail de faturamento."
+      >
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleRequestCode}>
+          <div className="pa-field">
+            <label htmlFor="cnpj">CNPJ</label>
+            <input
+              id="cnpj"
+              value={cnpj}
+              onChange={(e) => setCnpj(maskCnpjInput(e.target.value))}
+              placeholder="00.000.000/0000-00"
+              inputMode="numeric"
+              autoComplete="off"
+              required
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit">
+            Enviar código
+          </button>
+        </form>
+      </PortalAuth>
+    );
+  }
+
+  if (step === 'code') {
+    return (
+      <PortalAuth
+        tab="cliente"
+        title="Código de acesso"
+        subtitle={
+          emailMasked ? (
+            <>
+              CNPJ {storedCnpjMasked}. Enviamos o código para <strong>{emailMasked}</strong>.
+            </>
+          ) : (
+            <>CNPJ {storedCnpjMasked}. Se o CNPJ estiver cadastrado, enviamos o código ao e-mail de faturamento.</>
+          )
+        }
+      >
+        {message && <PortalAlert type="success">{message}</PortalAlert>}
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleVerify}>
+          <div className="pa-field">
+            <label htmlFor="client-otp">Código de 6 dígitos</label>
+            <OtpInput
+              id="client-otp"
+              value={code}
+              onChange={(next) => {
+                setCode(next);
+                if (next.length === 6) {
+                  handleVerify(null, next);
+                }
+              }}
+              autoFocus
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit" disabled={code.length !== 6}>
+            Entrar
+          </button>
+          <div className="pa-links">
+            <button type="button" className="pa-link" onClick={() => setStep('cnpj')}>
+              <i className="fas fa-arrow-left" aria-hidden="true" /> Voltar
+            </button>
+            <button type="button" className="pa-link" onClick={handleResendCode}>
+              Reenviar código
+            </button>
+          </div>
+        </form>
+      </PortalAuth>
     );
   }
 
@@ -445,10 +519,15 @@ export function ClientPortal() {
                       <tr key={contract.id}>
                         <td>{contract.number}</td>
                         <td>{formatDate(contract.contractDate)}</td>
-                        <td><StatusBadge status={contract.status} /></td>
+                        <td><ContractSignStatus contract={contract} /></td>
                         <td>
                           {contract.hasPdf && (
                             <div className="admin-table__actions">
+                              {contract.signatureStatus === 'pendente' && (
+                                <button type="button" className="admin-btn admin-btn--sm" onClick={() => handleSignContract(contract)}>
+                                  Assinar
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="admin-btn admin-btn--sm admin-btn--secondary"
@@ -626,14 +705,7 @@ export function ClientPortal() {
                   </button>
                 )}
                 {selectedInvoice.paymentLink && isOpenInvoice(selectedInvoice.status) && (
-                  <a
-                    href={selectedInvoice.paymentLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="admin-btn admin-btn--sm"
-                  >
-                    Pagar via PIX
-                  </a>
+                  <PayButton link={selectedInvoice.paymentLink} />
                 )}
               </div>
               </div>
@@ -687,14 +759,7 @@ export function ClientPortal() {
                               </button>
                             )}
                             {inv.paymentLink && isOpenInvoice(inv.status) && (
-                              <a
-                                href={inv.paymentLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="admin-btn admin-btn--sm"
-                              >
-                                PIX
-                              </a>
+                              <PayButton link={inv.paymentLink} />
                             )}
                           </div>
                         </td>
@@ -804,9 +869,14 @@ export function ClientPortal() {
                           ) : null}
                         </td>
                         <td>{formatDate(contract.contractDate)}</td>
-                        <td><StatusBadge status={contract.status} /></td>
+                        <td><ContractSignStatus contract={contract} /></td>
                         <td>
                           <div className="admin-table__actions">
+                            {contract.signatureStatus === 'pendente' && (
+                              <button type="button" className="admin-btn admin-btn--sm" onClick={() => handleSignContract(contract)}>
+                                Assinar agora
+                              </button>
+                            )}
                             {contract.hasPdf && (
                               <>
                                 <button

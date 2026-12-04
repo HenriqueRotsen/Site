@@ -1,11 +1,19 @@
+import '../../styles/AreaRestrita.css';
+import '../../styles/AdminShell.css';
+import '../../styles/AdminPages.css';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { billingApi, formatBRL, formatDate, maskCnpjInput, downloadBlob, invoicePdfFilename, nfsePdfFilename, contractPdfFilename } from '../../api/billing';
+import { billingApi, formatBRL, formatDate, maskCnpjInput, downloadBlob, invoicePdfFilename, nfsePdfFilename } from '../../api/billing';
 import { maskPhoneInput, maskCepInput, fetchCep, formatAddressLine } from '../../utils/brazilianInput';
-import { AreaRestritaLayout, AreaCard, AreaBack } from './AreaRestritaLayout';
+import { PortalAuth, PortalAlert, PortalLoading } from './PortalAuth';
 import { PasswordInput } from './PasswordInput';
 import { OtpInput } from './OtpInput';
 import { AdminShell, AdminPageHeader, StatusBadge, StatCard } from './admin/AdminShell';
+import { ServicesPage } from './admin/ServicesPage';
+import { ProposalsPage } from './admin/ProposalsPage';
+import { DatePicker, PixField } from './admin/fields';
+import { ClientJourney } from './admin/ClientJourney';
+import { VerifyPanel } from '../publico/VerifyPanel';
 import { SearchableSelect } from './admin/SearchableSelect';
 import { DeleteClientModal } from './admin/DeleteClientModal';
 import { ConfirmDeleteModal } from './admin/ConfirmDeleteModal';
@@ -16,8 +24,6 @@ import { ContractForm, emptyContractForm } from './admin/ContractForm';
 import { ContractTemplateForm, emptyTemplateForm } from './admin/ContractTemplateForm';
 import { syncVariablesFromBody } from '../../utils/templateVarSync';
 import { Pagination } from './admin/Pagination';
-import '../../styles/AreaRestrita.css';
-import '../../styles/AdminShell.css';
 
 const PAGE_SIZE = 10;
 
@@ -133,6 +139,9 @@ export function AdminPortal() {
   const navigate = useNavigate();
   const { slug: clientSlug } = useParams();
   const [step, setStep] = useState('loading');
+  const [serviceCatalog, setServiceCatalog] = useState([]);
+  const [templatesTab, setTemplatesTab] = useState('contrato');
+  const [verifyCode, setVerifyCode] = useState('');
   const [page, setPage] = useState('dashboard');
   const [email, setEmail] = useState('comercial.henriquerotsen@gmail.com');
   const [password, setPassword] = useState('');
@@ -173,7 +182,7 @@ export function AdminPortal() {
   const [invoiceForm, setInvoiceForm] = useState({
     clientId: '',
     dueDate: '',
-    paymentLink: '',
+    paymentLink: 'auto',
     notes: '',
     items: [{ ...emptyItem }],
   });
@@ -399,6 +408,10 @@ export function AdminPortal() {
     if (key === 'new-nfse' || key === 'new-invoice') {
       loadClientOptions().catch(() => {});
     }
+    if (key === 'new-invoice') {
+      loadIssuer().catch(() => {});
+      billingApi.listServices().then((d) => setServiceCatalog(d.services || [])).catch(() => {});
+    }
     if (key === 'dashboard') {
       setDashboardRecentPage(1);
       setDashboardOverduePage(1);
@@ -623,7 +636,7 @@ export function AdminPortal() {
     setError('');
     try {
       await billingApi.createInvoice(buildInvoicePayload());
-      setInvoiceForm({ clientId: '', dueDate: '', paymentLink: '', notes: '', items: [{ ...emptyItem }] });
+      setInvoiceForm({ clientId: '', dueDate: '', paymentLink: 'auto', notes: '', items: [{ ...emptyItem }] });
       await refreshCurrentView();
       setPage('invoices');
     } catch (err) {
@@ -851,6 +864,10 @@ export function AdminPortal() {
     city: contractForm.variables?.city || '',
     bodyText: contractForm.bodyText,
     send: true,
+    requestSignature: contractForm.requestSignature !== false,
+    draftId: contractForm.draftId || undefined,
+    proposalId: contractForm.proposalId || undefined,
+    serviceId: contractForm.serviceId || undefined,
     number: rectifyingContract?.number || undefined,
     isRectified: Boolean(rectifyingContract),
   });
@@ -911,8 +928,11 @@ export function AdminPortal() {
       setInfo(
         rectifyingContract
           ? `Contrato ${result.contract?.number || ''} retificado e enviado.`
-          : `Contrato ${result.contract?.number || ''} gerado e enviado.`
+          : result.contract?.signatureStatus === 'pendente'
+            ? `Contrato ${result.contract?.number || ''} assinado por você e enviado para assinatura do cliente.`
+            : `Contrato ${result.contract?.number || ''} gerado e enviado.`
       );
+      if (result.devSignUrl) console.info('[dev] link de assinatura:', result.devSignUrl);
       setPage('contracts');
       setContractsPage(1);
       await loadContracts(1);
@@ -920,6 +940,74 @@ export function AdminPortal() {
       setError(err.message);
     } finally {
       setContractSubmitting(false);
+    }
+  };
+
+  const openDraftContract = async (contractId) => {
+    setError('');
+    setInfo('');
+    try {
+      const { contract } = await billingApi.getContract(contractId);
+      if (!contract.isDraft) {
+        navigatePage('contracts');
+        return;
+      }
+      setRectifyingContract(null);
+      setContractForm({
+        ...emptyContractForm,
+        templateId: contract.templateId || '',
+        clientId: contract.clientId,
+        sendEmail: contract.sendEmail || '',
+        variables: { ...(contract.variables || {}) },
+        bodyText: '',
+        requestSignature: true,
+        draftId: contract.id,
+        proposalId: contract.proposalId || '',
+        serviceId: contract.serviceId || '',
+      });
+      await loadClientOptions();
+      await loadContractTemplates(true);
+      setPage('new-contract');
+      setInfo('Rascunho criado a partir da proposta aceita. Revise as condições e envie para assinatura.');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleCopySignLink = async (contract) => {
+    setError('');
+    try {
+      const { url } = await billingApi.contractSignLink(contract.id);
+      try {
+        await navigator.clipboard.writeText(url);
+        setInfo(`Novo link de assinatura do contrato ${contract.number} copiado. O link anterior deixou de valer.`);
+      } catch {
+        window.prompt('Copie o link de assinatura:', url);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleCancelSignature = async (contract) => {
+    if (!window.confirm(`Cancelar a assinatura do contrato ${contract.number}? O link enviado ao cliente deixa de funcionar.`)) return;
+    setError('');
+    try {
+      await billingApi.cancelContractSignature(contract.id);
+      setInfo(`Assinatura do contrato ${contract.number} cancelada.`);
+      await loadContracts(contractsPage);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleDownloadSignedContract = async (contract) => {
+    setError('');
+    try {
+      const blob = await billingApi.downloadSignedContractPdf(contract.id, true);
+      showPdfBlobPreview(blob, `Contrato ${contract.number} · via assinada`);
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -968,6 +1056,7 @@ export function AdminPortal() {
     setTemplateSubmitting(true);
     try {
       const payload = {
+        kind: templateForm.kind || 'contrato',
         name: templateForm.name,
         description: templateForm.description,
         bodyTemplate: templateForm.bodyTemplate,
@@ -999,6 +1088,7 @@ export function AdminPortal() {
     );
     setEditingTemplateId(template.id);
     setTemplateForm({
+      kind: template.kind || 'contrato',
       name: template.name || '',
       description: template.description || '',
       bodyTemplate,
@@ -1024,15 +1114,6 @@ export function AdminPortal() {
       setError(err.message);
     } finally {
       setTemplateDeleteLoading(false);
-    }
-  };
-
-  const handleDownloadContract = async (contract) => {
-    try {
-      const blob = await billingApi.downloadAdminContractPdf(contract.id);
-      await downloadBlob(blob, contractPdfFilename(contract.number));
-    } catch (err) {
-      setError(err.message);
     }
   };
 
@@ -1127,85 +1208,100 @@ export function AdminPortal() {
   }, {});
 
   if (step === 'loading') {
-    return <div className="admin-loading">Carregando...</div>;
+    return <PortalLoading />;
   }
 
-  if (step === 'login' || step === 'otp') {
+  if (step === 'login') {
     return (
-      <AreaRestritaLayout>
-        <AreaBack />
-        {step === 'login' && (
-          <AreaCard mark>
-            <h2>Administração</h2>
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleLogin}>
-              <label htmlFor="email">E-mail</label>
-              <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-              <label htmlFor="password">Senha</label>
-              <PasswordInput
-                id="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              <button type="submit" className="area-btn" disabled={otpBusy}>
-                {otpBusy ? 'Enviando...' : 'Continuar'}
-              </button>
-            </form>
-          </AreaCard>
-        )}
-        {step === 'otp' && (
-          <AreaCard mark>
-            <h2>Código de verificação</h2>
-            <p className="area-lead">
-              Enviamos um código de 6 dígitos para {emailMasked || email}.
-            </p>
-            {otpMessage && <div className="area-alert area-alert-success">{otpMessage}</div>}
-            {error && <div className="area-alert area-alert-error">{error}</div>}
-            <form className="area-form" onSubmit={handleVerifyOtp}>
-              <label htmlFor="admin-otp">Código</label>
-              <OtpInput
-                id="admin-otp"
-                value={otpCode}
-                onChange={(next) => {
-                  setOtpCode(next);
-                  if (next.length === 6 && !otpBusy) {
-                    handleVerifyOtp(null, next);
-                  }
-                }}
-                autoFocus
-                disabled={otpBusy}
-              />
-              <button type="submit" className="area-btn" disabled={otpBusy || otpCode.length !== 6}>
-                {otpBusy ? 'Verificando...' : 'Entrar'}
-              </button>
-              <button
-                type="button"
-                className="area-btn area-btn-secondary"
-                style={{ marginLeft: 8 }}
-                onClick={handleResendOtp}
-                disabled={otpBusy}
-              >
-                Reenviar código
-              </button>
-              <button
-                type="button"
-                className="area-btn area-btn-secondary"
-                style={{ marginLeft: 8 }}
-                onClick={() => {
-                  setStep('login');
-                  setOtpCode('');
-                  setError('');
-                  setOtpMessage('');
-                }}
-                disabled={otpBusy}
-              >
-                Voltar
-              </button>
-            </form>
-          </AreaCard>
-        )}
-      </AreaRestritaLayout>
+      <PortalAuth
+        tab="admin"
+        title="Administração"
+        subtitle="Entre com seu e-mail e senha. Depois, confirme o código enviado ao seu e-mail."
+      >
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleLogin}>
+          <div className="pa-field">
+            <label htmlFor="email">E-mail</label>
+            <input
+              id="email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="voce@empresa.com"
+              autoComplete="username"
+              required
+            />
+          </div>
+          <div className="pa-field">
+            <label htmlFor="password">Senha</label>
+            <PasswordInput
+              id="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Sua senha"
+              required
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit" disabled={otpBusy}>
+            {otpBusy ? 'Enviando…' : 'Continuar'}
+          </button>
+        </form>
+      </PortalAuth>
+    );
+  }
+
+  if (step === 'otp') {
+    return (
+      <PortalAuth
+        tab="admin"
+        title="Código de verificação"
+        subtitle={
+          <>
+            Enviamos um código de 6 dígitos para <strong>{emailMasked || email}</strong>.
+          </>
+        }
+      >
+        {otpMessage && <PortalAlert type="success">{otpMessage}</PortalAlert>}
+        {error && <PortalAlert>{error}</PortalAlert>}
+        <form className="pa-form" onSubmit={handleVerifyOtp}>
+          <div className="pa-field">
+            <label htmlFor="admin-otp">Código</label>
+            <OtpInput
+              id="admin-otp"
+              value={otpCode}
+              onChange={(next) => {
+                setOtpCode(next);
+                if (next.length === 6 && !otpBusy) {
+                  handleVerifyOtp(null, next);
+                }
+              }}
+              autoFocus
+              disabled={otpBusy}
+            />
+          </div>
+          <button type="submit" className="hx-btn hx-btn--solid pa-submit" disabled={otpBusy || otpCode.length !== 6}>
+            {otpBusy ? 'Verificando…' : 'Entrar'}
+          </button>
+          <div className="pa-links">
+            <button
+              type="button"
+              className="pa-link"
+              onClick={() => {
+                setStep('login');
+                setOtpCode('');
+                setError('');
+                setOtpMessage('');
+              }}
+              disabled={otpBusy}
+            >
+              <i className="fas fa-arrow-left" aria-hidden="true" /> Voltar
+            </button>
+            <button type="button" className="pa-link" onClick={handleResendOtp} disabled={otpBusy}>
+              Reenviar código
+            </button>
+          </div>
+        </form>
+      </PortalAuth>
     );
   }
 
@@ -1213,7 +1309,7 @@ export function AdminPortal() {
     <AdminShell
       userEmail={adminEmail}
       activePage={
-        page === 'client-detail' || page === 'new-client' || page === 'issuer'
+        page === 'client-detail' || page === 'new-client'
           ? 'clients'
           : page === 'new-nfse'
             ? 'nfse'
@@ -1513,7 +1609,16 @@ export function AdminPortal() {
                 <tbody>
                   {invoices.map((inv) => (
                     <tr key={inv.id}>
-                      <td>{inv.number}</td>
+                      <td>
+                        {inv.number}
+                        {inv.kind && inv.kind !== 'avulsa' ? (
+                          <span className="inv-kind">
+                            {inv.kind === 'implantacao' ? 'Implantação' : `Mensalidade ${inv.billingCycle || ''}`}
+                            {' · automática'}
+                          </span>
+                        ) : null}
+                        {inv.pixAuto ? <span className="inv-kind inv-kind--pix">Pix automático</span> : null}
+                      </td>
                       <td>{inv.clientName}</td>
                       <td>{formatDate(inv.dueDate)}</td>
                       <td>{formatBRL(inv.totalCents)}</td>
@@ -1660,6 +1765,22 @@ export function AdminPortal() {
         </>
       )}
 
+      {page === 'services' && <ServicesPage />}
+
+      {page === 'proposals' && <ProposalsPage onOpenContract={openDraftContract} />}
+
+      {page === 'verify' && (
+        <>
+          <AdminPageHeader
+            title="Verificar assinatura"
+            subtitle="Confira a autenticidade de um contrato pelo código ou pelo PDF"
+          />
+          <div className="admin-panel" style={{ padding: 24 }}>
+            <VerifyPanel key={verifyCode} initialCode={verifyCode} />
+          </div>
+        </>
+      )}
+
       {page === 'contracts' && (
         <>
           <AdminPageHeader
@@ -1679,70 +1800,110 @@ export function AdminPortal() {
                     <th>Número</th>
                     <th>Cliente</th>
                     <th>Data</th>
+                    <th>Mensalidade</th>
                     <th>Assinatura</th>
-                    <th>E-mail</th>
-                    <th>Status</th>
                     <th>Ações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {contracts.length === 0 ? (
                     <tr>
-                      <td colSpan={7}>Nenhum contrato gerado.</td>
+                      <td colSpan={6}>Nenhum contrato gerado.</td>
                     </tr>
                   ) : (
                     contracts.map((contract) => (
                       <tr key={contract.id}>
                         <td>
-                          {contract.number}
+                          {contract.isDraft ? <span className="admin-muted">Rascunho</span> : contract.number}
                           {contract.isRectified ? (
                             <span style={{ display: 'block', fontSize: 12, color: '#6b6b6b' }}>
                               retificado{contract.revision ? ` · rev. ${contract.revision}` : ''}
                             </span>
                           ) : null}
+                          {contract.proposalId ? (
+                            <span style={{ display: 'block', fontSize: 12, color: '#8a7550' }}>da proposta aceita</span>
+                          ) : null}
                         </td>
-                        <td>{contract.clientName}</td>
+                        <td>
+                          {contract.clientName}
+                          <span style={{ display: 'block', fontSize: 12, color: '#6b6b6b' }}>{contract.sendEmail}</span>
+                        </td>
                         <td>{formatDate(contract.contractDate)}</td>
-                        <td>{formatBRL(contract.subscriptionFeeCents)}</td>
-                        <td>{contract.sendEmail}</td>
-                        <td><StatusBadge status={contract.status} /></td>
+                        <td>{contract.subscriptionFeeCents ? formatBRL(contract.subscriptionFeeCents) : '—'}</td>
+                        <td>
+                          {contract.isDraft ? (
+                            <span className="sig-pill sig-pill--rascunho">Revisar e enviar</span>
+                          ) : contract.signatureStatus === 'assinado' ? (
+                            <span className="sig-pill sig-pill--assinado" title={`Assinado em ${new Date(contract.signedAt).toLocaleString('pt-BR')}`}>
+                              <i className="fas fa-check" aria-hidden="true" /> Assinado {new Date(contract.signedAt).toLocaleDateString('pt-BR')}
+                            </span>
+                          ) : contract.signatureStatus === 'pendente' ? (
+                            <span className="sig-pill sig-pill--pendente">
+                              <i className="far fa-clock" aria-hidden="true" /> Aguardando cliente
+                            </span>
+                          ) : contract.signatureStatus === 'cancelado' ? (
+                            <span className="sig-pill sig-pill--cancelado">Cancelada</span>
+                          ) : (
+                            <StatusBadge status={contract.status} />
+                          )}
+                        </td>
                         <td>
                           <div className="admin-table__actions">
-                            {contract.hasPdf && (
+                            {contract.isDraft ? (
+                              <button type="button" className="admin-btn admin-btn--sm" onClick={() => openDraftContract(contract.id)}>
+                                Revisar e enviar
+                              </button>
+                            ) : (
                               <>
-                                <button
-                                  type="button"
-                                  className="admin-btn admin-btn--sm admin-btn--secondary"
-                                  onClick={() => handlePreviewContractPdf(contract)}
-                                >
-                                  Ver
-                                </button>
-                                <button
-                                  type="button"
-                                  className="admin-btn admin-btn--sm admin-btn--secondary"
-                                  onClick={() => handleDownloadContract(contract)}
-                                >
-                                  PDF
-                                </button>
+                                {contract.hasSignedPdf ? (
+                                  <button type="button" className="admin-btn admin-btn--sm" onClick={() => handleDownloadSignedContract(contract)}>
+                                    Via assinada
+                                  </button>
+                                ) : contract.hasPdf ? (
+                                  <button type="button" className="admin-btn admin-btn--sm admin-btn--secondary" onClick={() => handlePreviewContractPdf(contract)}>
+                                    Ver
+                                  </button>
+                                ) : null}
+                                {contract.signatureStatus === 'pendente' && (
+                                  <button type="button" className="admin-btn admin-btn--sm admin-btn--secondary" onClick={() => handleCopySignLink(contract)}>
+                                    Copiar link
+                                  </button>
+                                )}
+                                {contract.hasPdf && contract.signatureStatus !== 'cancelado' && (
+                                  <button
+                                    type="button"
+                                    className="admin-btn admin-btn--sm admin-btn--secondary"
+                                    onClick={() => handleResendContract(contract)}
+                                    disabled={resendingContractId === contract.id}
+                                  >
+                                    {resendingContractId === contract.id ? 'Reenviando...' : 'Reenviar'}
+                                  </button>
+                                )}
+                                {contract.signatureStatus !== 'assinado' && (
+                                  <button type="button" className="admin-btn admin-btn--sm admin-btn--secondary" onClick={() => openRectifyContract(contract)}>
+                                    Retificar
+                                  </button>
+                                )}
+                                {contract.signatureStatus === 'pendente' && (
+                                  <button type="button" className="admin-btn admin-btn--sm admin-btn--secondary" onClick={() => handleCancelSignature(contract)}>
+                                    Cancelar
+                                  </button>
+                                )}
+                                {contract.contentHash && (
+                                  <button
+                                    type="button"
+                                    className="admin-btn admin-btn--sm admin-btn--secondary"
+                                    title="Verificar autenticidade"
+                                    onClick={() => {
+                                      setVerifyCode(contract.contentHash);
+                                      navigatePage('verify');
+                                    }}
+                                  >
+                                    <i className="fas fa-shield-halved" aria-hidden="true" />
+                                  </button>
+                                )}
                               </>
                             )}
-                            {contract.hasPdf && (
-                              <button
-                                type="button"
-                                className="admin-btn admin-btn--sm"
-                                onClick={() => handleResendContract(contract)}
-                                disabled={resendingContractId === contract.id}
-                              >
-                                {resendingContractId === contract.id ? 'Reenviando...' : 'Reenviar'}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn--sm admin-btn--secondary"
-                              onClick={() => openRectifyContract(contract)}
-                            >
-                              Retificar
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1777,7 +1938,7 @@ export function AdminPortal() {
               setForm={setContractForm}
               clientOptions={invoiceClientOptions}
               clientsById={clientsById}
-              templates={contractTemplates}
+              templates={contractTemplates.filter((t) => (t.kind || 'contrato') === 'contrato')}
               submitting={contractSubmitting}
               previewing={contractPreviewing}
               mode={rectifyingContract ? 'rectify' : 'create'}
@@ -1796,14 +1957,38 @@ export function AdminPortal() {
       {page === 'contract-templates' && (
         <>
           <AdminPageHeader
-            title="Modelos de contrato"
-            subtitle={`${contractTemplates.length} modelo${contractTemplates.length === 1 ? '' : 's'}`}
+            title="Modelos"
+            subtitle="Textos reutilizáveis com variáveis {{chave}} para contratos e propostas"
             action={
-              <button type="button" className="admin-btn" onClick={() => navigatePage('new-contract-template')}>
-                Novo modelo
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => {
+                  navigatePage('new-contract-template');
+                  setTemplateForm((prev) => ({ ...prev, kind: templatesTab }));
+                }}
+              >
+                {templatesTab === 'proposta' ? 'Novo modelo de proposta' : 'Novo modelo de contrato'}
               </button>
             }
           />
+          <div className="tpl-tabs" role="tablist" aria-label="Tipo de modelo">
+            {[
+              ['contrato', 'Contratos'],
+              ['proposta', 'Propostas'],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={templatesTab === key}
+                className={templatesTab === key ? 'is-active' : ''}
+                onClick={() => setTemplatesTab(key)}
+              >
+                {label} ({contractTemplates.filter((t) => (t.kind || 'contrato') === key).length})
+              </button>
+            ))}
+          </div>
           <div className="admin-panel">
             <div className="admin-table-wrap">
               <table className="admin-table">
@@ -1816,12 +2001,12 @@ export function AdminPortal() {
                   </tr>
                 </thead>
                 <tbody>
-                  {contractTemplates.length === 0 ? (
+                  {contractTemplates.filter((t) => (t.kind || 'contrato') === templatesTab).length === 0 ? (
                     <tr>
                       <td colSpan={4}>Nenhum modelo cadastrado.</td>
                     </tr>
                   ) : (
-                    contractTemplates.map((template) => (
+                    contractTemplates.filter((t) => (t.kind || 'contrato') === templatesTab).map((template) => (
                       <tr key={template.id}>
                         <td>{template.name}</td>
                         <td>{template.description || '—'}</td>
@@ -1858,7 +2043,7 @@ export function AdminPortal() {
         <>
           <AdminPageHeader
             title={page === 'edit-contract-template' ? 'Editar modelo' : 'Novo modelo'}
-            subtitle="Texto com variáveis {{chave}} para reutilizar ao enviar contratos"
+            subtitle="Texto com variáveis {{chave}} para reutilizar em contratos e propostas"
           />
           <div className="admin-panel admin-panel--nfse-form" style={{ padding: 20 }}>
             <ContractTemplateForm
@@ -2207,6 +2392,15 @@ export function AdminPortal() {
           {clientDetailLoading ? (
             <div className="admin-panel admin-form">Carregando cliente...</div>
           ) : activeClient ? (
+            <>
+            <ClientJourney
+              clientId={activeClient.id}
+              onOpen={(ref) => {
+                if (ref.contractId) openDraftContract(ref.contractId);
+                else if (ref.proposalId) navigatePage('proposals');
+                else if (ref.invoiceId) navigatePage('invoices');
+              }}
+            />
             <div className="admin-panel">
               <div className="admin-client-meta">
                 <div>
@@ -2360,6 +2554,7 @@ export function AdminPortal() {
                 </div>
               </form>
             </div>
+            </>
           ) : null}
         </>
       )}
@@ -2383,20 +2578,29 @@ export function AdminPortal() {
                   />
                 </div>
                 <div className="admin-field">
-                  <label>Vencimento</label>
-                  <input
-                    type="date"
+                  <label htmlFor="invoice-due">Vencimento</label>
+                  <DatePicker
+                    id="invoice-due"
                     value={invoiceForm.dueDate}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, dueDate: e.target.value })}
+                    onChange={(value) => setInvoiceForm({ ...invoiceForm, dueDate: value })}
+                    min={new Date().toISOString().slice(0, 10)}
+                    shortcuts={[
+                      { label: '+5 dias', days: 5 },
+                      { label: '+10 dias', days: 10 },
+                      { label: '+15 dias', days: 15 },
+                      { label: '+30 dias', days: 30 },
+                    ]}
                     required
                   />
                 </div>
                 <div className="admin-field full">
-                  <label>Link PIX (do banco)</label>
-                  <input
+                  <label>Pagamento via Pix</label>
+                  <PixField
                     value={invoiceForm.paymentLink}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, paymentLink: e.target.value })}
-                    placeholder="Cole o link de pagamento"
+                    onChange={(value) => setInvoiceForm({ ...invoiceForm, paymentLink: value })}
+                    totalCents={invoiceItemsTotalCents}
+                    hasPixKey={Boolean(issuerForm.pixKey)}
+                    onConfigure={() => navigatePage('issuer')}
                   />
                 </div>
                 <div className="admin-field full">
@@ -2484,13 +2688,51 @@ export function AdminPortal() {
                 </div>
 
                 <div className="admin-invoice-items__footer">
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn--secondary admin-btn--sm"
-                    onClick={() => setInvoiceForm((p) => ({ ...p, items: [...p.items, { ...emptyItem }] }))}
-                  >
-                    + Adicionar item
-                  </button>
+                  <div className="admin-invoice-items__add">
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn--secondary admin-btn--sm"
+                      onClick={() => setInvoiceForm((p) => ({ ...p, items: [...p.items, { ...emptyItem }] }))}
+                    >
+                      + Adicionar item
+                    </button>
+                    {serviceCatalog.length > 0 && (
+                      <select
+                        className="admin-invoice-items__catalog"
+                        value=""
+                        aria-label="Adicionar serviço do catálogo"
+                        onChange={(e) => {
+                          const service = serviceCatalog.find((sv) => sv.id === e.target.value);
+                          if (!service) return;
+                          const added = [];
+                          if (service.setupFeeCents) {
+                            added.push({
+                              description: service.billingType === 'unico' ? service.name : `Implantação · ${service.name}`,
+                              quantity: 1,
+                              // o formulário guarda o preço do item em reais
+                              unitPriceCents: service.setupFeeCents / 100,
+                            });
+                          }
+                          if (service.billingType === 'recorrente' && service.recurringFeeCents) {
+                            added.push({
+                              description: `${service.name} · ${service.recurringPeriod === 'anual' ? 'anuidade' : service.recurringPeriod === 'trimestral' ? 'trimestre' : service.recurringPeriod === 'semestral' ? 'semestre' : 'mensalidade'}`,
+                              quantity: 1,
+                              unitPriceCents: service.recurringFeeCents / 100,
+                            });
+                          }
+                          setInvoiceForm((p) => {
+                            const kept = p.items.filter((it) => it.description || it.unitPriceCents);
+                            return { ...p, items: [...kept, ...added] };
+                          });
+                        }}
+                      >
+                        <option value="">+ Do catálogo de serviços…</option>
+                        {serviceCatalog.map((sv) => (
+                          <option key={sv.id} value={sv.id}>{sv.name}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                   <div className="admin-invoice-items__total">
                     <span>Total da fatura</span>
                     <strong>{formatBRL(invoiceItemsTotalCents)}</strong>

@@ -2,6 +2,20 @@ import { randomToken, sha256Hex, uuid, nowIso, addHours, isExpired } from './cry
 
 const COOKIE_NAME = 'billing_session';
 
+/** Sessão padrão: 30 dias, renovada a cada uso (deslizante). */
+export const DEFAULT_SESSION_HOURS = 24 * 30;
+/** Renova no máximo uma vez a cada 24 h, para não escrever no banco a cada requisição. */
+const RENEW_AFTER_HOURS = 24;
+
+export function sessionHours(env) {
+  const hours = parseInt(env.SESSION_HOURS || '', 10);
+  return Number.isFinite(hours) && hours > 0 ? hours : DEFAULT_SESSION_HOURS;
+}
+
+export function sessionCookieOptions(env) {
+  return { secure: env.DEV_BOOTSTRAP_ADMIN !== 'true' };
+}
+
 function cookieFlags(maxAgeSeconds, { secure = true } = {}) {
   const parts = [`Path=/`, `HttpOnly`, `SameSite=Strict`, `Max-Age=${maxAgeSeconds}`];
   if (secure) parts.splice(2, 0, 'Secure');
@@ -79,4 +93,28 @@ export async function cleanupExpiredSessions(db) {
   await db.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(nowIso()).run();
   await db.prepare(`DELETE FROM client_otp WHERE expires_at < ?`).bind(nowIso()).run();
   await db.prepare(`DELETE FROM admin_otp WHERE expires_at < ?`).bind(nowIso()).run();
+}
+
+/**
+ * Sessão deslizante: se a sessão do cookie é válida e foi renovada há mais de 24 h,
+ * estende a validade por mais `hours` e devolve o Set-Cookie atualizado.
+ * Retorna null quando não há nada a renovar.
+ */
+export async function renewSessionIfNeeded(db, request, env) {
+  const token = parseSessionCookie(request);
+  if (!token) return null;
+  const hours = sessionHours(env);
+  const tokenHash = await sha256Hex(token);
+  const row = await db
+    .prepare('SELECT id, expires_at FROM sessions WHERE token_hash = ?')
+    .bind(tokenHash)
+    .first();
+  if (!row || isExpired(row.expires_at)) return null;
+
+  const remainingMs = new Date(row.expires_at).getTime() - Date.now();
+  if (remainingMs > (hours - RENEW_AFTER_HOURS) * 3600000) return null;
+
+  const expiresAt = addHours(nowIso(), hours);
+  await db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').bind(expiresAt, row.id).run();
+  return sessionCookie(token, hours * 3600, sessionCookieOptions(env));
 }

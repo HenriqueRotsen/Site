@@ -1,0 +1,292 @@
+/* Página Projetos (usa tokens hx-* de Home.css e o detalhe ps-* de ProjectShowcase.css) */
+
+/* ---------- Apresentação ---------- */
+
+.pj-hero {
+    position: relative;
+    overflow: hidden;
+    padding: clamp(64px, 9vw, 120px) 0 clamp(56px, 7vw, 88px);
+    background: var(--hx-bg-0);
+    border-bottom: 1px solid var(--hx-line);
+}
+
+.pj-hero__glow {
+    position: absolute;
+    right: -12%;
+    top: -30%;
+    width: 820px;
+    height: 820px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(203, 182, 142, 0.14), transparent);
+    pointer-events: none;
+}
+
+.pj-hero__title {
+    margin: 26px 0 0;
+    max-width: 16ch;
+    font-family: var(--hx-display);
+    font-weight: 500;
+    font-size: clamp(2.7rem, 6.4vw, 5.4rem);
+    line-height: 1.02;
+    letter-spacing: -0.015em;
+    color: #ffffff;
+}
+
+.pj-hero__title em {
+    font-style: italic;
+    color: var(--hx-accent);
+}
+
+.pj-hero__text {
+    margin-top: 28px;
+}
+
+.pj-index {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin-top: clamp(48px, 6vw, 72px);
+    border-top: 1px solid var(--hx-line);
+}
+
+.pj-index__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 22px 16px 6px 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    color: var(--hx-muted);
+    cursor: pointer;
+    transition: color 0.4s ease;
+}
+
+.pj-index__item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 16px;
+    top: -1px;
+    height: 2px;
+    background: var(--tab-accent, var(--hx-accent));
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.7s var(--hx-ease);
+}
+
+.pj-index__item:hover {
+    color: var(--hx-ink);
+}
+
+.pj-index__item:hover::before {
+    transform: scaleX(1);
+}
+
+.pj-index__num {
+    font-family: var(--hx-display);
+    font-size: 0.95rem;
+    font-style: italic;
+    color: var(--hx-accent);
+}
+
+.pj-index__name {
+    font-family: var(--hx-display);
+    font-size: clamp(1.15rem, 1.6vw, 1.45rem);
+    font-weight: 500;
+    line-height: 1.1;
+}
+
+.pj-index__cat {
+    font-size: 0.58rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    opacity: 0.7;
+}
+
+/* ---------- Cada sistema ---------- */
+
+.pj-case {
+    position: relative;
+    overflow: hidden;
+    padding: clamp(80px, 10vw, 128px) 0;
+    background: var(--hx-bg-0);
+    scroll-margin-top: 90px;
+}
+
+.pj-case--alt {
+    background: var(--hx-bg-1);
+}
+
+.pj-case + .pj-case {
+    border-top: 1px solid var(--hx-line);
+}
+
+.pj-case__glow {
+    position: absolute;
+    right: -15%;
+    top: 10%;
+    width: 760px;
+    height: 760px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--ps-accent) 16%, transparent), transparent);
+    pointer-events: none;
+}
+
+.pj-case--alt .pj-case__glow {
+    right: auto;
+    left: -15%;
+}
+
+.pj-case__label {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.pj-case__num {
+    font-family: var(--hx-display);
+    font-size: 2.6rem;
+    font-style: italic;
+    line-height: 1;
+    color: var(--ps-accent);
+}
+
+.pj-case__line {
+    flex: 0 0 64px;
+    height: 1px;
+    background: color-mix(in srgb, var(--ps-accent) 60%, transparent);
+}
+
+.pj-case__cat {
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.26em;
+    text-transform: uppercase;
+    color: var(--hx-soft);
+}
+
+.pj-case .ps-body {
+    margin-top: clamp(28px, 4vw, 44px);
+}
+
+/* ---------- Pesquisa (seção clara) ---------- */
+
+.pj-research {
+    scroll-margin-top: 90px;
+}
+
+.pj-research__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-top: clamp(48px, 6vw, 72px);
+}
+
+.pj-paper {
+    display: flex;
+    flex-direction: column;
+    padding: 30px 28px;
+    border-radius: 24px;
+    background: #f7f4ee;
+    border: 1px solid rgba(26, 26, 27, 0.08);
+    box-shadow: 0 1px 0 rgba(26, 26, 27, 0.04);
+    transition: transform 0.5s var(--hx-ease), box-shadow 0.5s ease, border-color 0.4s ease;
+}
+
+.pj-paper:hover {
+    transform: translateY(-6px);
+    border-color: rgba(138, 117, 80, 0.35);
+    box-shadow: 0 24px 50px rgba(26, 26, 27, 0.12);
+}
+
+.pj-paper__tag {
+    margin: 0;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: #8a7550;
+}
+
+.pj-paper__title {
+    margin: 16px 0 0;
+    font-family: var(--hx-display);
+    font-size: 1.55rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--hx-graphite);
+}
+
+.pj-paper__meta {
+    margin: 8px 0 0;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    color: rgba(26, 26, 27, 0.5);
+}
+
+.pj-paper__text {
+    margin: 16px 0 0;
+    font-size: 0.88rem;
+    line-height: 1.8;
+    color: rgba(26, 26, 27, 0.68);
+}
+
+.pj-paper__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 18px !important;
+}
+
+.pj-paper__tags li {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(26, 26, 27, 0.14);
+    font-size: 0.68rem;
+    color: rgba(26, 26, 27, 0.7);
+}
+
+.pj-paper__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 24px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--hx-graphite);
+}
+
+.pj-paper__link:hover {
+    color: #8a7550;
+}
+
+.pj-paper__link:hover .hx-arrow {
+    transform: translateX(5px);
+}
+
+/* ---------- Responsivo ---------- */
+
+@media (max-width: 1080px) {
+    .pj-index {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .pj-research__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .pj-index {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pj-research__grid {
+        grid-template-columns: 1fr;
+    }
+}

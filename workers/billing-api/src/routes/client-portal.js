@@ -5,6 +5,8 @@ import { corsHeaders } from '../lib/http.js';
 import { invoicePdfFilename } from '../lib/invoice-files.js';
 import { nfsePdfFilename } from '../lib/nfse-files.js';
 import { contractPdfFilename } from '../lib/contract-files.js';
+import { randomToken, sha256Hex, addHours, nowIso } from '../lib/crypto.js';
+import { SIGN_LINK_DAYS, signUrl } from '../lib/signature.js';
 
 function nfseDto(row) {
   return {
@@ -36,6 +38,10 @@ function contractDto(row) {
     contractDate: row.contract_date,
     sentAt: row.sent_at,
     hasPdf: Boolean(row.pdf_key),
+    signatureStatus: row.signature_status || null,
+    signedAt: row.signed_at || null,
+    hasSignedPdf: Boolean(row.signed_pdf_key),
+    contentHash: row.content_hash || null,
     createdAt: row.created_at,
   };
 }
@@ -48,15 +54,33 @@ export async function handleClientPortal(request, env, origin, path) {
     if (!session) return json({ error: 'Não autenticado.' }, 401, origin);
 
     const { results } = await env.DB.prepare(
-      `SELECT id, number, status, revision, contract_date, sent_at, pdf_key, created_at
+      `SELECT id, number, status, revision, contract_date, sent_at, pdf_key, created_at,
+              signature_status, signed_at, signed_pdf_key, content_hash
        FROM contracts
-       WHERE client_id = ? AND pdf_key IS NOT NULL
+       WHERE client_id = ? AND pdf_key IS NOT NULL AND COALESCE(signature_status, '') <> 'cancelado'
        ORDER BY created_at DESC`
     )
       .bind(session.client_id)
       .all();
 
     return json({ contracts: (results || []).map(contractDto) }, 200, origin);
+  }
+
+  const signLinkMatch = path.match(/^\/client\/contracts\/([^/]+)\/sign-link$/);
+  if (signLinkMatch && request.method === 'POST') {
+    const session = await requireClient(env.DB, request);
+    if (!session) return json({ error: 'Não autenticado.' }, 401, origin);
+    const row = await env.DB.prepare('SELECT id, signature_status FROM contracts WHERE id = ? AND client_id = ?')
+      .bind(signLinkMatch[1], session.client_id)
+      .first();
+    if (!row) return json({ error: 'Contrato não encontrado.' }, 404, origin);
+    if (row.signature_status !== 'pendente') return json({ error: 'Este contrato não está aguardando assinatura.' }, 409, origin);
+    const token = randomToken(32);
+    await env.DB.prepare('UPDATE contracts SET sign_token_hash = ?, sign_token_expires_at = ?, updated_at = ? WHERE id = ?')
+      .bind(await sha256Hex(token), addHours(nowIso(), SIGN_LINK_DAYS * 24), nowIso(), row.id)
+      .run();
+    await audit(env.DB, { actorRole: 'client', actorId: session.client_id, action: 'contract_sign_link_portal', resourceType: 'contract', resourceId: row.id, ip });
+    return json({ url: signUrl(env, token) }, 200, origin);
   }
 
   const contractPdfMatch = path.match(/^\/client\/contracts\/([^/]+)\/pdf$/);
@@ -66,7 +90,7 @@ export async function handleClientPortal(request, env, origin, path) {
 
     const id = contractPdfMatch[1];
     const row = await env.DB.prepare(
-      'SELECT id, number, pdf_key FROM contracts WHERE id = ? AND client_id = ?'
+      'SELECT id, number, COALESCE(signed_pdf_key, pdf_key) AS pdf_key, signed_pdf_key FROM contracts WHERE id = ? AND client_id = ?'
     )
       .bind(id, session.client_id)
       .first();
@@ -90,7 +114,7 @@ export async function handleClientPortal(request, env, origin, path) {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${contractPdfFilename(row.number)}"`,
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${contractPdfFilename(row.signed_pdf_key ? `${row.number}-assinado` : row.number)}"`,
         ...corsHeaders(origin),
       },
     });

@@ -28,13 +28,13 @@ function Header() {
               </Link>
             </li>
             <li className='nav-item'>
-              <Link to='/trabalhos' className='nav-links' onClick={closeMobileMenu}>
-                {t('header.trabalhos')}
+              <Link to='/projetos' className='nav-links' onClick={closeMobileMenu}>
+                {t('header.projetos')}
               </Link>
             </li>
             <li className='nav-item'>
-              <Link to='/curriculo' className='nav-links' onClick={closeMobileMenu}>
-                {t('header.curriculo')}
+              <Link to='/sobre' className='nav-links' onClick={closeMobileMenu}>
+                {t('header.sobre')}
               </Link>
             </li>
             <li className='nav-item'>

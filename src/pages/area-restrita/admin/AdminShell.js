@@ -1,138 +1,64 @@
 import React from 'react';
-import LogoHr from '../../../components/images/hr-cinza.png';
-import NfseIcon from '../../../components/images/nfse-icon.png';
+import { AppShell } from './AppShell';
+import { navIcons } from './navIcons';
 import '../../../styles/AdminShell.css';
 
-function Icon({ children }) {
-  return <span className="admin-nav-icon" aria-hidden="true">{children}</span>;
-}
-
-const icons = {
-  dashboard: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <rect x="3" y="3" width="7" height="9" rx="1" />
-        <rect x="14" y="3" width="7" height="5" rx="1" />
-        <rect x="14" y="12" width="7" height="9" rx="1" />
-        <rect x="3" y="16" width="7" height="5" rx="1" />
-      </svg>
-    </Icon>
-  ),
-  clients: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    </Icon>
-  ),
-  invoices: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
-      </svg>
-    </Icon>
-  ),
-  newClient: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M19 8v6M22 11h-6" />
-      </svg>
-    </Icon>
-  ),
-  newInvoice: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-    </Icon>
-  ),
-  nfse: (
-    <Icon>
-      <span
-        className="admin-nav-icon__mask"
-        style={{
-          WebkitMaskImage: `url(${NfseIcon})`,
-          maskImage: `url(${NfseIcon})`,
-        }}
-      />
-    </Icon>
-  ),
-  contracts: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <path d="M14 2v6h6M8 13h8M8 17h5" />
-      </svg>
-    </Icon>
-  ),
-  templates: (
-    <Icon>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-        <path d="M8 7h8M8 11h6" />
-      </svg>
-    </Icon>
-  ),
-  logout: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-    </svg>
-  ),
-};
-
-const NAV_ITEMS = [
-  { key: 'dashboard', label: 'Insights', icon: icons.dashboard },
-  { key: 'clients', label: 'Clientes', icon: icons.clients },
-  { key: 'invoices', label: 'Faturas', icon: icons.invoices },
-  { key: 'nfse', label: 'NFS-e', icon: icons.nfse },
-  { key: 'contracts', label: 'Contratos', icon: icons.contracts },
-  { key: 'contract-templates', label: 'Modelos', icon: icons.templates },
-  { key: 'new-client', label: 'Novo cliente', icon: icons.newClient },
-  { key: 'new-invoice', label: 'Nova fatura', icon: icons.newInvoice, cta: true },
+/** Menu da administração, por seções. `key` = página do AdminPortal. */
+export const ADMIN_SECTIONS = [
+  {
+    label: 'Visão geral',
+    items: [{ key: 'dashboard', label: 'Insights', icon: navIcons.dashboard }],
+  },
+  {
+    label: 'Comercial',
+    items: [
+      { key: 'proposals', label: 'Propostas', icon: navIcons.proposals },
+      { key: 'contracts', label: 'Contratos', icon: navIcons.contracts },
+      { key: 'contract-templates', label: 'Modelos', icon: navIcons.templates },
+    ],
+  },
+  {
+    label: 'Financeiro',
+    items: [
+      { key: 'invoices', label: 'Faturas', icon: navIcons.invoices },
+      { key: 'nfse', label: 'NFS-e', icon: navIcons.nfse },
+      { key: 'services', label: 'Serviços e preços', short: 'Serviços', icon: navIcons.services },
+    ],
+  },
+  {
+    label: 'Cadastros',
+    items: [
+      { key: 'clients', label: 'Clientes', icon: navIcons.clients },
+      { key: 'issuer', label: 'Meus dados', short: 'Dados', icon: navIcons.issuer },
+    ],
+  },
+  {
+    label: 'Segurança',
+    items: [{ key: 'verify', label: 'Verificar assinatura', short: 'Verificar', icon: navIcons.verify }],
+  },
 ];
 
-export function AdminShell({ userEmail, activePage, onNavigate, onLogout, children }) {
+export const ADMIN_CREATE_ACTIONS = [
+  { key: 'proposals', label: 'Proposta', hint: 'Enviar a um interessado, sem cadastro', icon: navIcons.proposals },
+  { key: 'new-contract', label: 'Contrato', hint: 'Gerar e enviar para assinatura', icon: navIcons.contracts },
+  { key: 'new-invoice', label: 'Fatura', hint: 'Cobrança avulsa ou mensal', icon: navIcons.invoices },
+  { key: 'new-client', label: 'Cliente', hint: 'Cadastrar empresa', icon: navIcons.clients },
+];
+
+export function AdminShell({ userEmail, activePage, onNavigate, onLogout, sections = ADMIN_SECTIONS, createActions = ADMIN_CREATE_ACTIONS, bottomBar, children }) {
   return (
-    <div className="admin-app">
-      <aside className="admin-sidebar">
-        <div className="admin-sidebar__brand">
-          <img src={LogoHr} alt="Henrique Rotsen" />
-        </div>
-        <nav className="admin-sidebar__nav" aria-label="Menu administrativo">
-          <ul>
-            {NAV_ITEMS.map((item) => (
-              <li key={item.key}>
-                <button
-                  type="button"
-                  className={`admin-nav-item ${activePage === item.key ? 'active' : ''} ${item.cta ? 'cta' : ''}`}
-                  onClick={() => onNavigate(item.key)}
-                >
-                  {item.icon}
-                  {item.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className="admin-sidebar__footer">
-          <p>{userEmail}</p>
-          <small>Administrador</small>
-          <button type="button" className="admin-sidebar__logout" onClick={onLogout}>
-            {icons.logout}
-            Sair
-          </button>
-        </div>
-      </aside>
-      <main className="admin-main">
-        <div className="admin-main__inner">{children}</div>
-      </main>
-    </div>
+    <AppShell
+      ariaLabel="Menu administrativo"
+      sections={sections}
+      createActions={createActions}
+      bottomBar={bottomBar || ['dashboard', 'proposals', 'contracts', 'invoices']}
+      activePage={activePage}
+      onNavigate={onNavigate}
+      onLogout={onLogout}
+      account={{ title: userEmail, lines: ['Administrador'] }}
+    >
+      {children}
+    </AppShell>
   );
 }
 

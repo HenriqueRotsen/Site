@@ -32,7 +32,7 @@ fallthrough = true
 [vars]
 SITE_URL = "https://henriquerotsen.com.br"
 FROM_EMAIL = "Henrique Rotsen <no-reply@henriquerotsen.com.br>"
-SESSION_HOURS = "8"
+SESSION_HOURS = "720" # 30 dias, renovada a cada uso
 OTP_MINUTES = "10"
 OTP_MAX_ATTEMPTS = "5"
 ADMIN_EMAIL = "comercial.henriquerotsen@gmail.com"
