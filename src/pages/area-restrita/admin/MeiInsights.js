@@ -72,7 +72,7 @@ export function BarChart({ bars, refLine, emptyText = 'Sem valores no período.'
               <div className="hx-chart__tip" role="tooltip">
                 <strong>{b.tipTitle || b.label}</strong>
                 {b.actual > 0 && <span>{b.actualLabel || 'Realizado'}: {formatCents(b.actual)}</span>}
-                {b.pending > 0 && <span>NFS-e pendente: {formatCents(b.pending)}</span>}
+                {b.pending > 0 && <span>Faturado sem NFS-e: {formatCents(b.pending)}</span>}
                 {b.forecast > 0 && <span>Previsto: {formatCents(b.forecast)}</span>}
                 {!total && <span>Sem valores</span>}
                 {b.extra && <span>{b.extra}</span>}
@@ -119,7 +119,7 @@ export function MeiInsights({ mei }) {
     const recurringBy = Object.fromEntries((mei.recurringByMonth || []).map((r) => [r.month, r.totalCents || 0]));
     // Faturas emitidas sem NFS-e: já são receita do ano, só falta a nota.
     const pendingBy = {};
-    for (const r of mei.pendingNfse || []) {
+    for (const r of [...(mei.pendingNfse || []), ...(mei.waivedNfse || [])]) {
       const m = r.month < first ? first : r.month;
       pendingBy[m] = (pendingBy[m] || 0) + (r.totalCents || 0);
     }
@@ -218,7 +218,7 @@ export function MeiInsights({ mei }) {
         <div className="mei-meter__legend">
           <span><i className="dot dot--used" /> NFS-e emitidas {used.toFixed(1).replace('.', ',')}%</span>
           {data.pendingTotal > 0 && (
-            <span><i className="dot dot--pending" /> + NFS-e pendentes {formatCents(data.pendingTotal)}</span>
+            <span><i className="dot dot--pending" /> + faturas sem NFS-e {formatCents(data.pendingTotal)}</span>
           )}
           <span><i className="dot dot--forecast" /> Previsto até dez. {data.projectedPercent.toFixed(1).replace('.', ',')}%</span>
         </div>

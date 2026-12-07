@@ -269,6 +269,9 @@ export async function handleAdminNfse(request, env, origin, path) {
         now
       )
       .run();
+    if (invoiceId) {
+      await env.DB.prepare('UPDATE invoices SET nfse_waived_at = NULL, nfse_waived_reason = NULL WHERE id = ?').bind(invoiceId).run();
+    }
 
     await audit(env.DB, {
       actorRole: 'admin',
@@ -355,6 +358,10 @@ export async function handleAdminNfse(request, env, origin, path) {
       await env.DB.prepare('UPDATE nfse_documents SET invoice_id = ?, updated_at = ? WHERE id = ?')
         .bind(invoiceId, nowIso(), id)
         .run();
+      // Com a nota vinculada, a dispensa deixa de valer.
+      if (invoiceId) {
+        await env.DB.prepare('UPDATE invoices SET nfse_waived_at = NULL, nfse_waived_reason = NULL WHERE id = ?').bind(invoiceId).run();
+      }
       await audit(env.DB, {
         actorRole: 'admin',
         actorId: session.admin_id,

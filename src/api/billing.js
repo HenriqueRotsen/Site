@@ -131,6 +131,8 @@ export const billingApi = {
   },
   uploadNfse: (formData) => request('/admin/nfse', { method: 'POST', body: formData }),
   deleteNfse: (id) => request(`/admin/nfse/${id}`, { method: 'DELETE' }),
+  setNfseWaiver: (invoiceId, payload) =>
+    request(`/admin/invoices/${invoiceId}/nfse-waiver`, { method: 'POST', body: JSON.stringify(payload) }),
   linkNfse: (id, invoiceId) =>
     request(`/admin/nfse/${id}`, { method: 'PATCH', body: JSON.stringify({ invoiceId }) }),
   linkableInvoices: (clientId, include = '') =>
@@ -210,12 +212,12 @@ export const billingApi = {
     request(`/client/contracts/${id}/pdf${inline ? '?inline=1' : ''}`),
 };
 
+/** Arquivo da fatura: só o código (sem nome de cliente). FT-7K4Q-M2XD → Fatura-7K4Q-M2XD.pdf */
 export function invoicePdfFilename(number) {
   const value = String(number || '').trim();
-  if (!value || value === 'PRÉVIA') return 'NF-previa.pdf';
-  if (value.startsWith('NF-')) return `${value}.pdf`;
-  if (value.startsWith('INV-')) return `${value.replace(/^INV-/, 'NF-')}.pdf`;
-  return `NF-${value}.pdf`;
+  if (!value || value === 'PRÉVIA') return 'Fatura-previa.pdf';
+  const code = value.replace(/^(FT|NF|INV)-/i, '').replace(/[^\w.-]+/g, '_');
+  return `Fatura-${code || 'previa'}.pdf`;
 }
 
 export function nfsePdfFilename({ number, competenceDate } = {}) {
@@ -227,12 +229,10 @@ export function nfsePdfFilename({ number, competenceDate } = {}) {
   return `NFS-e-${num}.pdf`;
 }
 
+/** Arquivo do contrato: só o código. CT-9F3B-QW6H → Contrato-9F3B-QW6H.pdf */
 export function contractPdfFilename(number) {
-  const value = String(number || 'contrato')
-    .trim()
-    .replace(/\//g, '-')
-    .replace(/[^\w.-]+/g, '_');
-  return `${value || 'contrato'}.pdf`;
+  const value = String(number || '').trim().replace(/^CT-/i, '').replace(/\//g, '-').replace(/[^\w.-]+/g, '_');
+  return `Contrato-${value || 'previa'}.pdf`;
 }
 
 export function maskCnpjDisplay(value) {

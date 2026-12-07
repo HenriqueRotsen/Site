@@ -44,8 +44,16 @@ function invoiceDto(row, items = []) {
     notes: row.notes,
     nfseId: row.nfse_id || null,
     nfseNumber: row.nfse_number || null,
-    // Fatura emitida sem NFS-e vinculada: nota pendente.
-    nfseStatus: row.nfse_id ? 'vinculada' : ['enviada', 'paga', 'atrasada'].includes(row.status) ? 'pendente' : null,
+    // Fatura emitida sem NFS-e: pendente, a menos que a nota tenha sido dispensada.
+    nfseStatus: row.nfse_id
+      ? 'vinculada'
+      : !['enviada', 'paga', 'atrasada'].includes(row.status)
+        ? null
+        : row.nfse_waived_at
+          ? 'dispensada'
+          : 'pendente',
+    nfseWaivedAt: row.nfse_waived_at || null,
+    nfseWaivedReason: row.nfse_waived_reason || null,
     hasPdf: !!row.pdf_key,
     sentAt: row.sent_at,
     paidAt: row.paid_at,
@@ -236,6 +244,36 @@ export async function handleAdminInvoices(request, env, origin, path) {
     } catch (err) {
       return json({ error: err.message }, err.status || 500, origin);
     }
+  }
+
+  // Dispensar (ou voltar a exigir) a NFS-e da fatura. Exige confirmação explícita.
+  const waiverMatch = path.match(/^\/admin\/invoices\/([^/]+)\/nfse-waiver$/);
+  if (waiverMatch && request.method === 'POST') {
+    const invoiceId = waiverMatch[1];
+    const body = (await readJson(request)) || {};
+    const row = await env.DB.prepare('SELECT * FROM invoices WHERE id = ?').bind(invoiceId).first();
+    if (!row) return json({ error: 'Fatura não encontrada.' }, 404, origin);
+    const waive = body.waive === true;
+    if (waive) {
+      if (body.confirm !== true) return json({ error: 'Confirme que esta fatura não terá NFS-e.' }, 400, origin);
+      const linked = await env.DB.prepare('SELECT number FROM nfse_documents WHERE invoice_id = ?').bind(invoiceId).first();
+      if (linked) return json({ error: `Esta fatura já tem a NFS-e ${linked.number} vinculada.` }, 409, origin);
+    }
+    const reason = waive ? String(body.reason || '').trim().slice(0, 300) || null : null;
+    await env.DB.prepare('UPDATE invoices SET nfse_waived_at = ?, nfse_waived_reason = ?, updated_at = ? WHERE id = ?')
+      .bind(waive ? nowIso() : null, reason, nowIso(), invoiceId)
+      .run();
+    await audit(env.DB, {
+      actorRole: 'admin',
+      actorId: session.admin_id,
+      action: waive ? 'invoice_nfse_waived' : 'invoice_nfse_waiver_removed',
+      resourceType: 'invoice',
+      resourceId: invoiceId,
+      ip,
+      metadata: { reason },
+    });
+    const loaded = await loadInvoice(env.DB, invoiceId);
+    return json({ invoice: invoiceDto(loaded.row, loaded.items) }, 200, origin);
   }
 
   const statusMatch = path.match(/^\/admin\/invoices\/([^/]+)\/status$/);
