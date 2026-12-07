@@ -19,7 +19,9 @@ export async function loadInvoice(db, id) {
     .prepare(
       `SELECT i.*, c.legal_name as client_name, c.cnpj_last4, c.cnpj_formatted, c.billing_email, c.contact_phone,
               c.address_street, c.address_number, c.address_complement, c.address_neighborhood,
-              c.address_city, c.address_state, c.address_zip
+              c.address_city, c.address_state, c.address_zip,
+              (SELECT n.id FROM nfse_documents n WHERE n.invoice_id = i.id LIMIT 1) AS nfse_id,
+              (SELECT n.number FROM nfse_documents n WHERE n.invoice_id = i.id LIMIT 1) AS nfse_number
        FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.id = ?`
     )
     .bind(id)

@@ -199,6 +199,33 @@ export async function handleAdminDashboard(request, env, origin, path) {
       .bind(yearStart, nextYearStart)
       .all();
 
+    // Faturas emitidas no ano sem NFS-e vinculada: receita que ainda vai entrar no teto.
+    const { results: pendingRows } = await env.DB.prepare(
+      // Mês de referência: o do pagamento; sem pagamento, o do vencimento.
+      `SELECT i.id, i.number, i.status, i.total_cents, i.issue_date, i.due_date, i.paid_at, c.legal_name AS client_name,
+              COALESCE(substr(i.paid_at, 1, 10), i.due_date, i.issue_date) AS ref_date
+       FROM invoices i JOIN clients c ON c.id = i.client_id
+       WHERE i.status IN ('enviada', 'paga', 'atrasada')
+         AND COALESCE(substr(i.paid_at, 1, 10), i.due_date, i.issue_date) >= ?
+         AND COALESCE(substr(i.paid_at, 1, 10), i.due_date, i.issue_date) < ?
+         AND NOT EXISTS (SELECT 1 FROM nfse_documents n WHERE n.invoice_id = i.id)
+       ORDER BY ref_date ASC`
+    )
+      .bind(yearStart, nextYearStart)
+      .all();
+    const pendingNfse = (pendingRows || []).map((r) => ({
+      id: r.id,
+      number: r.number,
+      status: r.status,
+      totalCents: Number(r.total_cents || 0),
+      issueDate: r.issue_date,
+      paidAt: r.paid_at,
+      dueDate: r.due_date,
+      clientName: r.client_name,
+      month: String(r.ref_date || '').slice(0, 7),
+    }));
+    const pendingNfseCents = pendingNfse.reduce((sum, r) => sum + r.totalCents, 0);
+
     const yearCents = Number(nfseYear?.total_cents || 0);
     const remainingCents = Math.max(0, meiLimitCents - yearCents);
 
@@ -222,6 +249,8 @@ export async function handleAdminDashboard(request, env, origin, path) {
           openingDate: meiLimit.openingDate,
           currentMonth: currentYm,
           recurringByMonth: recurring.byMonth,
+          pendingNfse,
+          pendingNfseCents,
           recurringContracts: recurring.contracts,
           yearCents,
           yearCount: Number(nfseYear?.count || 0),

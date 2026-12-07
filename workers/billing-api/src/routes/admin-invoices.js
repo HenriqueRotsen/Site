@@ -42,6 +42,10 @@ function invoiceDto(row, items = []) {
     kind: row.kind || 'avulsa',
     billingCycle: row.billing_cycle ?? null,
     notes: row.notes,
+    nfseId: row.nfse_id || null,
+    nfseNumber: row.nfse_number || null,
+    // Fatura emitida sem NFS-e vinculada: nota pendente.
+    nfseStatus: row.nfse_id ? 'vinculada' : ['enviada', 'paga', 'atrasada'].includes(row.status) ? 'pendente' : null,
     hasPdf: !!row.pdf_key,
     sentAt: row.sent_at,
     paidAt: row.paid_at,
@@ -102,7 +106,10 @@ export async function handleAdminInvoices(request, env, origin, path) {
     const { page, limit, offset } = parsePagination(url);
 
     let countQuery = `SELECT COUNT(*) as total FROM invoices i WHERE 1=1`;
-    let query = `SELECT i.*, c.legal_name as client_name FROM invoices i JOIN clients c ON c.id = i.client_id WHERE 1=1`;
+    let query = `SELECT i.*, c.legal_name as client_name, n.id AS nfse_id, n.number AS nfse_number
+                 FROM invoices i JOIN clients c ON c.id = i.client_id
+                 LEFT JOIN nfse_documents n ON n.invoice_id = i.id
+                 WHERE 1=1`;
     const binds = [];
 
     if (clientId) {

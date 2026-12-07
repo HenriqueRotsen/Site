@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { formatBRL, formatDate, maskCnpjInput } from '../../../api/billing';
 import { extractDanfseFromPdf, NFSE_PRESTADOR } from '../../../utils/danfseExtract';
 import { SearchableSelect } from './SearchableSelect';
+import { InvoiceLinkSelect } from './NfseInvoiceLink';
 
 function reaisInputToCents(value) {
   const raw = String(value || '').trim();
@@ -73,6 +74,7 @@ export function NfseUploadForm({
       setForm((prev) => ({
         ...prev,
         clientId: clientId || '',
+        invoiceId: prev.clientId === clientId ? prev.invoiceId : '',
         takerName: taker.takerName,
         takerCnpj: taker.takerCnpj,
       }));
@@ -282,6 +284,25 @@ export function NfseUploadForm({
               </div>
             </div>
           )}
+        </div>
+      </section>
+
+      <section className="nfse-card">
+        <header className="nfse-card__header">
+          <h3>Fatura desta nota</h3>
+          <p>Vincule a NFS-e à fatura emitida no portal; as faturas sem nota ficam como pendentes</p>
+        </header>
+        <div className="nfse-card__body">
+          <div className="admin-field">
+            <label htmlFor="nfse-invoice">Fatura</label>
+            <InvoiceLinkSelect
+              id="nfse-invoice"
+              clientId={form.clientId}
+              value={form.invoiceId}
+              onChange={(invoiceId) => setForm((prev) => ({ ...prev, invoiceId }))}
+              autoPickCents={amountCents}
+            />
+          </div>
         </div>
       </section>
 

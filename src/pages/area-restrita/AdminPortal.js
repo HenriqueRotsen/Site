@@ -25,6 +25,7 @@ import { ContractTemplateForm, emptyTemplateForm } from './admin/ContractTemplat
 import { syncVariablesFromBody } from '../../utils/templateVarSync';
 import { Pagination } from './admin/Pagination';
 import { MeiInsights, RevenueChart } from './admin/MeiInsights';
+import { NfseLinkModal } from './admin/NfseInvoiceLink';
 
 const PAGE_SIZE = 10;
 
@@ -65,6 +66,7 @@ const emptyIssuer = {
 const emptyItem = { description: '', quantity: 1, unitPriceCents: 0 };
 
 const emptyNfse = {
+  invoiceId: '',
   clientId: '',
   accessKey: '',
   number: '',
@@ -166,6 +168,7 @@ export function AdminPortal() {
     items: [{ ...emptyItem }],
   });
   const [nfseForm, setNfseForm] = useState(emptyNfse);
+  const [linkingNfse, setLinkingNfse] = useState(null);
   const [nfseFile, setNfseFile] = useState(null);
   const [nfseUploading, setNfseUploading] = useState(false);
   const [contracts, setContracts] = useState([]);
@@ -697,6 +700,7 @@ export function AdminPortal() {
       if (nfseForm.serviceDescription) formData.append('serviceDescription', nfseForm.serviceDescription.trim());
       formData.append('amountCents', String(reaisInputToCents(nfseForm.amount)));
       if (nfseForm.municipality) formData.append('municipality', nfseForm.municipality.trim());
+      if (nfseForm.invoiceId) formData.append('invoiceId', nfseForm.invoiceId);
 
       await billingApi.uploadNfse(formData);
       setNfseForm(emptyNfse);
@@ -1539,6 +1543,7 @@ export function AdminPortal() {
                     <th>Vencimento</th>
                     <th>Valor</th>
                     <th>Status</th>
+                    <th>NFS-e</th>
                     <th>Ações</th>
                   </tr>
                 </thead>
@@ -1559,6 +1564,15 @@ export function AdminPortal() {
                       <td>{formatDate(inv.dueDate)}</td>
                       <td>{formatBRL(inv.totalCents)}</td>
                       <td><StatusBadge status={inv.status} /></td>
+                      <td>
+                        {inv.nfseStatus === 'vinculada' ? (
+                          <span className="nfse-tag nfse-tag--ok" title="NFS-e vinculada">NFS-e {inv.nfseNumber}</span>
+                        ) : inv.nfseStatus === 'pendente' ? (
+                          <span className="nfse-tag nfse-tag--pending" title="Fatura emitida sem NFS-e vinculada">Pendente</span>
+                        ) : (
+                          <span className="nfse-tag">—</span>
+                        )}
+                      </td>
                       <td>
                         <div className="admin-table__actions">
                           {inv.status === 'rascunho' && (
@@ -1643,7 +1657,7 @@ export function AdminPortal() {
                     <th>Cliente</th>
                     <th>Competência</th>
                     <th>Valor</th>
-                    <th>Tomador</th>
+                    <th>Fatura</th>
                     <th>Ações</th>
                   </tr>
                 </thead>
@@ -1659,9 +1673,22 @@ export function AdminPortal() {
                         <td>{doc.clientName}</td>
                         <td>{formatDate(doc.competenceDate)}</td>
                         <td>{formatBRL(doc.amountCents)}</td>
-                        <td>{doc.takerName || '—'}</td>
+                        <td>
+                          {doc.invoiceNumber ? (
+                            <span className="nfse-tag nfse-tag--ok">{doc.invoiceNumber}</span>
+                          ) : (
+                            <span className="nfse-tag nfse-tag--muted">Sem fatura</span>
+                          )}
+                        </td>
                         <td>
                           <div className="admin-table__actions">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn--sm admin-btn--secondary"
+                              onClick={() => setLinkingNfse(doc)}
+                            >
+                              {doc.invoiceNumber ? 'Trocar fatura' : 'Vincular fatura'}
+                            </button>
                             <button
                               type="button"
                               className="admin-btn admin-btn--sm admin-btn--secondary"
@@ -1697,6 +1724,17 @@ export function AdminPortal() {
               total={nfsePagination.total}
               onPageChange={setNfsePage}
             />
+            {linkingNfse && (
+              <NfseLinkModal
+                doc={linkingNfse}
+                onClose={() => setLinkingNfse(null)}
+                onSaved={(updated) => {
+                  setLinkingNfse(null);
+                  setNfseDocuments((docs) => docs.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)));
+                  setInfo(updated.invoiceNumber ? `NFS-e ${updated.number} vinculada à fatura ${updated.invoiceNumber}.` : `Vínculo da NFS-e ${updated.number} removido.`);
+                }}
+              />
+            )}
           </div>
         </>
       )}

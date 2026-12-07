@@ -47,8 +47,9 @@ function writeStore(value) {
  * prevista (hachurada). `refLine` desenha uma linha tracejada de referência.
  */
 export function BarChart({ bars, refLine, emptyText = 'Sem valores no período.', height = 190 }) {
-  const max = Math.max(1, refLine?.value || 0, ...bars.map((b) => (b.actual || 0) + (b.forecast || 0)));
-  const hasAny = bars.some((b) => (b.actual || 0) + (b.forecast || 0) > 0);
+  const sum = (b) => (b.actual || 0) + (b.pending || 0) + (b.forecast || 0);
+  const max = Math.max(1, refLine?.value || 0, ...bars.map(sum));
+  const hasAny = bars.some((b) => sum(b) > 0);
   return (
     <div className="hx-chart" style={{ '--chart-h': `${height}px` }}>
       {!hasAny && <p className="hx-chart__empty">{emptyText}</p>}
@@ -59,17 +60,19 @@ export function BarChart({ bars, refLine, emptyText = 'Sem valores no período.'
           </div>
         )}
         {bars.map((b) => {
-          const total = (b.actual || 0) + (b.forecast || 0);
+          const total = sum(b);
           return (
             <div key={b.key} className={`hx-chart__col${b.muted ? ' is-muted' : ''}${b.current ? ' is-current' : ''}`}>
               <div className="hx-chart__stack" style={{ height: `${(total / max) * 100}%` }}>
                 {total > 0 && <span className="hx-chart__value">{compact(total)}</span>}
                 {b.forecast > 0 && <div className="hx-chart__seg hx-chart__seg--forecast" style={{ flexGrow: b.forecast }} />}
+                {b.pending > 0 && <div className="hx-chart__seg hx-chart__seg--pending" style={{ flexGrow: b.pending }} />}
                 {b.actual > 0 && <div className="hx-chart__seg" style={{ flexGrow: b.actual }} />}
               </div>
               <div className="hx-chart__tip" role="tooltip">
                 <strong>{b.tipTitle || b.label}</strong>
                 {b.actual > 0 && <span>{b.actualLabel || 'Realizado'}: {formatCents(b.actual)}</span>}
+                {b.pending > 0 && <span>NFS-e pendente: {formatCents(b.pending)}</span>}
                 {b.forecast > 0 && <span>Previsto: {formatCents(b.forecast)}</span>}
                 {!total && <span>Sem valores</span>}
                 {b.extra && <span>{b.extra}</span>}
@@ -114,6 +117,13 @@ export function MeiInsights({ mei }) {
     const actualBy = Object.fromEntries((mei.byMonth || []).map((r) => [r.month, r.totalCents || 0]));
     const countBy = Object.fromEntries((mei.byMonth || []).map((r) => [r.month, r.count || 0]));
     const recurringBy = Object.fromEntries((mei.recurringByMonth || []).map((r) => [r.month, r.totalCents || 0]));
+    // Faturas emitidas sem NFS-e: já são receita do ano, só falta a nota.
+    const pendingBy = {};
+    for (const r of mei.pendingNfse || []) {
+      const m = r.month < first ? first : r.month;
+      pendingBy[m] = (pendingBy[m] || 0) + (r.totalCents || 0);
+    }
+    const pendingTotal = Object.values(pendingBy).reduce((a, b) => a + b, 0);
 
     // Média dos últimos 3 meses (antes do atual) que tiveram faturamento.
     const past = months.filter((m) => m < current && (actualBy[m] || 0) > 0).slice(-3);
@@ -129,9 +139,10 @@ export function MeiInsights({ mei }) {
     let forecastTotal = 0;
     const bars = months.map((m) => {
       const actual = actualBy[m] || 0;
+      const pending = pendingBy[m] || 0;
       let forecast = 0;
       if (futureMonths.includes(m)) {
-        forecast = Math.max(0, expectedFor(m) - actual);
+        forecast = Math.max(0, expectedFor(m) - actual - pending);
         forecastTotal += forecast;
       }
       return {
@@ -139,6 +150,7 @@ export function MeiInsights({ mei }) {
         label: monthShort(m),
         tipTitle: monthYear(m),
         actual,
+        pending,
         forecast,
         current: m === current,
         actualLabel: 'NFS-e',
@@ -146,12 +158,17 @@ export function MeiInsights({ mei }) {
       };
     });
 
-    const projected = (mei.yearCents || 0) + forecastTotal;
+    const committed = (mei.yearCents || 0) + pendingTotal;
+    const projected = committed + forecastTotal;
     const limit = mei.limitCents || 0;
     const remainingMonths = futureMonths.length;
-    const room = Math.max(0, limit - (mei.yearCents || 0));
+    const room = Math.max(0, limit - committed);
     return {
       bars,
+      pendingTotal,
+      committed,
+      room,
+      committedPercent: limit ? (committed / limit) * 100 : 0,
       averageCents,
       averageMonths: past,
       projected,
@@ -195,13 +212,38 @@ export function MeiInsights({ mei }) {
           aria-label="Percentual do teto MEI utilizado"
         >
           <span className="mei-meter__forecast" style={{ width: `${projectedPct}%` }} />
+          <span className="mei-meter__pending" style={{ width: `${Math.min(100, data.committedPercent)}%` }} />
           <span className="mei-meter__used" style={{ width: `${used}%` }} />
         </div>
         <div className="mei-meter__legend">
-          <span><i className="dot dot--used" /> Faturado {used.toFixed(1).replace('.', ',')}%</span>
+          <span><i className="dot dot--used" /> NFS-e emitidas {used.toFixed(1).replace('.', ',')}%</span>
+          {data.pendingTotal > 0 && (
+            <span><i className="dot dot--pending" /> + NFS-e pendentes {formatCents(data.pendingTotal)}</span>
+          )}
           <span><i className="dot dot--forecast" /> Previsto até dez. {data.projectedPercent.toFixed(1).replace('.', ',')}%</span>
         </div>
       </div>
+
+      {(mei.pendingNfse || []).length > 0 && (
+        <div className="mei-pending">
+          <p className="mei-pending__title">
+            <strong>{mei.pendingNfse.length} fatura{mei.pendingNfse.length === 1 ? '' : 's'} sem NFS-e</strong> · entram no teto
+            pela data da nota; com elas, sobram {formatCents(data.room)} até o teto
+          </p>
+          <ul>
+            {mei.pendingNfse.map((r) => (
+              <li key={r.id}>
+                <span>
+                  {r.number} · {r.clientName}
+                </span>
+                <span className="mei-pending__meta">
+                  {r.status === 'paga' ? 'paga' : 'em aberto'} · {formatCents(r.totalCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <BarChart
         bars={data.bars}

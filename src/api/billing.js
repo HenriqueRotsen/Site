@@ -131,6 +131,10 @@ export const billingApi = {
   },
   uploadNfse: (formData) => request('/admin/nfse', { method: 'POST', body: formData }),
   deleteNfse: (id) => request(`/admin/nfse/${id}`, { method: 'DELETE' }),
+  linkNfse: (id, invoiceId) =>
+    request(`/admin/nfse/${id}`, { method: 'PATCH', body: JSON.stringify({ invoiceId }) }),
+  linkableInvoices: (clientId, include = '') =>
+    request(`/admin/nfse/linkable-invoices?clientId=${encodeURIComponent(clientId)}${include ? `&include=${encodeURIComponent(include)}` : ''}`),
   downloadAdminNfsePdf: (id) => request(`/admin/nfse/${id}/pdf`),
 
   // Contracts
