@@ -32,15 +32,23 @@ const PROPOSAL_SHORTCUTS = [
   { id: 'quote', label: 'Destaque', snippet: '> Frase em destaque\n' },
 ];
 
-const VIEW_MODES = [
-  ['edit', 'Escrever'],
-  ['split', 'Lado a lado'],
-  ['preview', 'Prévia'],
-];
-
-function initialViewMode() {
-  if (typeof window === 'undefined') return 'edit';
-  return window.matchMedia('(min-width: 1280px)').matches ? 'split' : 'edit';
+/** Guarda a rolagem da página (e de painéis roláveis) para restaurar depois de focar o texto. */
+function captureScroll(el) {
+  const saved = [[window, window.scrollX, window.scrollY]];
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+      saved.push([node, node.scrollLeft, node.scrollTop]);
+    }
+  }
+  return () => {
+    for (const [target, x, y] of saved) {
+      if (target === window) window.scrollTo(x, y);
+      else {
+        target.scrollLeft = x;
+        target.scrollTop = y;
+      }
+    }
+  };
 }
 
 export const PROPOSAL_AUTO_FIELDS = [
@@ -77,15 +85,12 @@ function slugKey(label) {
     .slice(0, 40);
 }
 
-function insertAtCursor(textarea, current, snippet) {
-  if (!textarea) {
-    return { next: `${current || ''}${snippet}`, cursor: (current || '').length + snippet.length };
-  }
-  const start = textarea.selectionStart ?? (current || '').length;
-  const end = textarea.selectionEnd ?? start;
-  const before = (current || '').slice(0, start);
-  const after = (current || '').slice(end);
-  return { next: `${before}${snippet}${after}`, cursor: start + snippet.length };
+/** Insere no ponto do cursor (última posição conhecida); sem cursor ainda, no fim do texto. */
+function insertAtCursor(selection, current, snippet) {
+  const text = current || '';
+  const start = Math.min(selection?.start ?? text.length, text.length);
+  const end = Math.min(Math.max(selection?.end ?? start, start), text.length);
+  return { next: `${text.slice(0, start)}${snippet}${text.slice(end)}`, cursor: start + snippet.length };
 }
 
 export function ContractTemplateForm({
@@ -98,7 +103,12 @@ export function ContractTemplateForm({
 }) {
   const bodyRef = useRef(null);
   const [varsOpen, setVarsOpen] = useState(false);
-  const [viewMode, setViewMode] = useState(initialViewMode);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  // Última seleção do texto: os atalhos e o pop-up de variáveis tiram o foco do campo.
+  const selectionRef = useRef(null);
+  const rememberSelection = (e) => {
+    selectionRef.current = { start: e.target.selectionStart, end: e.target.selectionEnd };
+  };
 
   const applyBody = (nextBody, variables = form.variables) => {
     setForm((prev) => ({
@@ -142,19 +152,12 @@ export function ContractTemplateForm({
   };
 
   const addVar = () => {
-    setForm((prev) => {
-      const key = `campo_${prev.variables.length + 1}`;
-      const variables = [
-        ...prev.variables,
-        { key, label: '', type: 'text', required: false, defaultValue: '', keyLocked: false },
-      ];
-      const bodyTemplate = `${prev.bodyTemplate || ''}${prev.bodyTemplate?.endsWith('\n') || !prev.bodyTemplate ? '' : '\n'}{{${key}}}`;
-      return {
-        ...prev,
-        bodyTemplate,
-        variables: syncVariablesFromBody(bodyTemplate, variables),
-      };
-    });
+    const key = `campo_${form.variables.length + 1}`;
+    const variables = [
+      ...form.variables,
+      { key, label: '', type: 'text', required: false, defaultValue: '', keyLocked: false },
+    ];
+    insertText(`{{${key}}}`, variables, { keepFocusOutside: true });
   };
 
   const removeVar = (idx) => {
@@ -171,14 +174,23 @@ export function ContractTemplateForm({
     });
   };
 
-  const insertText = (snippet) => {
-    const { next, cursor } = insertAtCursor(bodyRef.current, form.bodyTemplate, snippet);
-    applyBody(next, form.variables);
+  const insertText = (snippet, variables = form.variables, { keepFocusOutside = false } = {}) => {
+    const el = bodyRef.current;
+    const restoreScroll = captureScroll(el);
+    const { next, cursor } = insertAtCursor(selectionRef.current, form.bodyTemplate, snippet);
+    selectionRef.current = { start: cursor, end: cursor };
+    applyBody(next, variables);
     requestAnimationFrame(() => {
-      const el = bodyRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(cursor, cursor);
+      const area = bodyRef.current;
+      if (!area) return;
+      if (!keepFocusOutside) {
+        // Foca sem rolar a página e deixa o cursor logo depois do que foi inserido.
+        area.focus({ preventScroll: true });
+        area.setSelectionRange(cursor, cursor);
+      }
+      // A página fica onde estava; só o campo de texto acompanha o cursor, se precisar.
+      restoreScroll();
+      setTimeout(restoreScroll, 0);
     });
   };
 
@@ -244,20 +256,14 @@ export function ContractTemplateForm({
       <section className="nfse-card">
         <header className="nfse-card__header tpl-text-header">
           <h3>Texto do modelo</h3>
-          <div className="tpl-view-toggle" role="tablist" aria-label="Modo de visualização">
-            {VIEW_MODES.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={viewMode === key}
-                className={`tpl-view-toggle__btn tpl-view-toggle__btn--${key}${viewMode === key ? ' is-active' : ''}`}
-                onClick={() => setViewMode(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className={`admin-btn admin-btn--sm ${previewOpen ? '' : 'admin-btn--secondary'} tpl-preview-btn`}
+            onClick={() => setPreviewOpen((v) => !v)}
+            aria-expanded={previewOpen}
+          >
+            {previewOpen ? 'Voltar a escrever' : 'Ver prévia'}
+          </button>
         </header>
         <div className="nfse-card__body">
           <div className="tpl-block-shortcuts">
@@ -325,18 +331,22 @@ export function ContractTemplateForm({
               onClose={() => setVarsOpen(false)}
             />
           )}
-          <div className={`tpl-workspace tpl-workspace--${viewMode}`}>
+          <div className={`tpl-workspace tpl-workspace--${previewOpen ? 'preview' : 'edit'}`}>
             <div className="admin-field tpl-workspace__editor">
               <textarea
                 ref={bodyRef}
                 rows={24}
                 value={form.bodyTemplate}
                 onChange={onBodyChange}
+                onSelect={rememberSelection}
+                onKeyUp={rememberSelection}
+                onClick={rememberSelection}
+                onBlur={rememberSelection}
                 required
                 placeholder="Escreva o texto ou use os atalhos acima"
               />
             </div>
-            {viewMode !== 'edit' && (
+            {previewOpen && (
               <div className="tpl-workspace__preview">
                 <TemplatePreview
                   kind={form.kind === 'proposta' ? 'proposta' : 'contrato'}
