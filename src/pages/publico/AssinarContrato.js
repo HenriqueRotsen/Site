@@ -193,6 +193,31 @@ export function AssinarContrato() {
                 </div>
               )}
 
+              {c.security?.seal && (
+                <div className="pd-pq">
+                  <div className="pd-pq__head">
+                    <span className="pd-pq__icon" aria-hidden="true">
+                      <i className="fas fa-shield-halved" />
+                    </span>
+                    <div>
+                      <strong>Assinatura com criptografia pós-quântica</strong>
+                      <small>
+                        {c.security.seal.algorithm} · {c.security.seal.standard}
+                      </small>
+                    </div>
+                  </div>
+                  <ul>
+                    <li>
+                      O registro da sua assinatura é selado com <strong>ML-DSA-65</strong>, algoritmo de assinatura digital resistente a
+                      computadores quânticos, padronizado pelo NIST (Instituto Nacional de Padrões e Tecnologia dos EUA) na norma{' '}
+                      <strong>FIPS 204</strong>.
+                    </li>
+                    <li>O texto do contrato é protegido por hash SHA-256: qualquer alteração depois do envio invalida o documento.</li>
+                    <li>Sua identidade é confirmada por um código enviado ao seu e-mail, e o registro guarda data, hora e IP.</li>
+                  </ul>
+                </div>
+              )}
+
               <ol className="pd-steps__list">
                 <li className={read ? 'is-done' : ''}>
                   <span className="pd-steps__num">1</span>
@@ -200,7 +225,12 @@ export function AssinarContrato() {
                     <strong>Leia o documento</strong>
                     <label className="pd-check">
                       <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} disabled={Boolean(codeSent)} />
-                      <span>Li o contrato inteiro, concordo com os termos e reconheço esta assinatura eletrônica como minha.</span>
+                      <span>
+                        Li o contrato inteiro, concordo com os termos e reconheço esta assinatura eletrônica como minha
+                        {c.security?.seal
+                          ? `, ciente de que ela será registrada e selada com criptografia pós-quântica ${c.security.seal.algorithm} (${c.security.seal.standard}).`
+                          : '.'}
+                      </span>
                     </label>
                   </div>
                 </li>

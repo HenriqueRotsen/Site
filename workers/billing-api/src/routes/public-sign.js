@@ -4,6 +4,7 @@ import { nowIso, sha256Hex, otpCode, addMinutes, isExpired, uuid, hmacSha256Hex 
 import { audit, checkRateLimit } from '../lib/audit.js';
 import { sha256Bytes } from '../lib/pdf.js';
 import { renderPdfFromHtml } from '../lib/pdf-render.js';
+import { pqPublicKey, pqConfigured, PQ_ALGORITHM, PQ_STANDARD } from '../lib/pq-seal.js';
 import { contractPdfFilename } from '../lib/contract-files.js';
 import {
   deliverEmail,
@@ -19,6 +20,7 @@ import {
   documentHash,
   clientSignatureRecord,
   evidenceHmac,
+  evidencePqSeal,
   signatureCertificateHtml,
   withCertificate,
   verifyContractRow,
@@ -78,7 +80,7 @@ function sigSummary(sig) {
   };
 }
 
-function publicContractView(row) {
+function publicContractView(row, env) {
   return {
     number: row.number,
     revision: row.revision || 0,
@@ -92,6 +94,11 @@ function publicContractView(row) {
     issuerSignature: sigSummary(parseJson(row.issuer_signature_json)),
     clientSignature: sigSummary(parseJson(row.client_signature_json)),
     documentHtml: row.document_html,
+    security: {
+      contentHash: 'SHA-256',
+      // A assinatura do cliente é selada com ML-DSA-65 sempre que a chave estiver configurada.
+      seal: pqConfigured(env) ? { algorithm: PQ_ALGORITHM, standard: PQ_STANDARD } : null,
+    },
   };
 }
 
@@ -99,6 +106,16 @@ export async function handlePublicSign(request, env, origin, path) {
   if (!path.startsWith('/public/sign') && !path.startsWith('/public/verify')) return null;
   const ip = request.headers.get('CF-Connecting-IP') || '';
   const userAgent = request.headers.get('User-Agent') || '';
+
+  // ---------- Chave pública do selo pós-quântico (transparência) ----------
+  if (path === '/public/signing-key' && request.method === 'GET') {
+    const key = await pqPublicKey(env);
+    if (!key) return json({ error: 'Selo pós-quântico não configurado.' }, 404, origin);
+    return new Response(JSON.stringify(key, null, 2), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...corsHeaders(origin) },
+    });
+  }
 
   // ---------- Verificação de autenticidade ----------
   if (path === '/public/verify' && request.method === 'GET') {
@@ -133,6 +150,14 @@ export async function handlePublicSign(request, env, origin, path) {
         intact: check.intact,
         signersOk: check.signersOk,
         sealOk: check.sealOk,
+        pq: {
+          present: check.pq.present,
+          valid: check.pq.valid,
+          algorithm: PQ_ALGORITHM,
+          standard: PQ_STANDARD,
+          keyId: check.pq.keyId || null,
+          sealedAt: check.pq.sealedAt || null,
+        },
         signers: [
           check.issuerSignature && { side: 'Contratada', name: check.issuerSignature.name, signedAt: check.issuerSignature.signed_at, method: check.issuerSignature.method },
           check.clientSignature && {
@@ -160,7 +185,7 @@ export async function handlePublicSign(request, env, origin, path) {
     if (row.signature_status === 'pendente') {
       await audit(env.DB, { actorRole: 'signer', action: 'contract_sign_view', resourceType: 'contract', resourceId: row.id, ip });
     }
-    return json({ contract: publicContractView(row), expired }, 200, origin);
+    return json({ contract: publicContractView(row, env), expired }, 200, origin);
   }
 
   if (action === '/pdf' && request.method === 'GET') {
@@ -258,9 +283,31 @@ export async function handlePublicSign(request, env, origin, path) {
       clientSignature,
     });
 
+    // Selo pós-quântico (ML-DSA-65, NIST FIPS 204) do registro completo, com as duas assinaturas.
+    const pqSealRecord = await evidencePqSeal(
+      env,
+      {
+        contractId: row.id,
+        number: row.number,
+        revision: row.revision,
+        contentHash: row.content_hash,
+        issuerSignature,
+        clientSignature,
+      },
+      now
+    );
+
     const finalHtml = withCertificate(
       row.document_html,
-      signatureCertificateHtml({ env, number: row.number, revision: row.revision, hash: row.content_hash, issuerSignature, clientSignature })
+      signatureCertificateHtml({
+        env,
+        number: row.number,
+        revision: row.revision,
+        hash: row.content_hash,
+        issuerSignature,
+        clientSignature,
+        pqSeal: pqSealRecord,
+      })
     );
     const pdfBytes = await renderPdfFromHtml(env, finalHtml);
     const checksum = await sha256Bytes(pdfBytes);
@@ -272,11 +319,21 @@ export async function handlePublicSign(request, env, origin, path) {
     });
 
     const result = await env.DB.prepare(
-      `UPDATE contracts SET client_signature_json = ?, evidence_hmac = ?, signature_status = 'assinado', signed_at = ?,
+      `UPDATE contracts SET client_signature_json = ?, evidence_hmac = ?, pq_seal_json = ?, signature_status = 'assinado', signed_at = ?,
          signed_pdf_key = ?, signed_pdf_checksum = ?, updated_at = ?
        WHERE id = ? AND signature_status = 'pendente' AND content_hash = ?`
     )
-      .bind(JSON.stringify(clientSignature), hmac, now.toISOString(), key, checksum, now.toISOString(), row.id, row.content_hash)
+      .bind(
+        JSON.stringify(clientSignature),
+        hmac,
+        pqSealRecord ? JSON.stringify(pqSealRecord) : null,
+        now.toISOString(),
+        key,
+        checksum,
+        now.toISOString(),
+        row.id,
+        row.content_hash
+      )
       .run();
     if (!result.meta?.changes) return json({ error: 'Este contrato já foi assinado.' }, 409, origin);
 
@@ -319,7 +376,7 @@ export async function handlePublicSign(request, env, origin, path) {
     }
 
     const updated = await loadByToken(env.DB, token);
-    return json({ ok: true, contract: publicContractView(updated), billing: billing ? { invoices: billing.invoices?.length || 0 } : null }, 200, origin);
+    return json({ ok: true, contract: publicContractView(updated, env), billing: billing ? { invoices: billing.invoices?.length || 0 } : null }, 200, origin);
   }
 
   return null;

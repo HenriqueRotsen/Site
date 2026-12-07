@@ -20,6 +20,7 @@ import {
   documentHash,
   issuerSignatureRecord,
   evidenceHmac,
+  evidencePqSeal,
   signatureCertificateHtml,
   withCertificate,
   signUrl,
@@ -352,11 +353,19 @@ async function prepareSignature(env, { request, documentHtml, contractId, number
     issuerSignature,
     clientSignature: null,
   });
+  const pqSeal = await evidencePqSeal(env, {
+    contractId,
+    number,
+    revision,
+    contentHash: hash,
+    issuerSignature,
+    clientSignature: null,
+  });
   const pdfHtml = withCertificate(
     documentHtml,
-    signatureCertificateHtml({ env, number, revision, hash, issuerSignature, clientSignature: null })
+    signatureCertificateHtml({ env, number, revision, hash, issuerSignature, clientSignature: null, pqSeal })
   );
-  return { hash, issuerSignature, token, tokenHash, expiresAt, hmac, pdfHtml };
+  return { hash, issuerSignature, token, tokenHash, expiresAt, hmac, pqSeal, pdfHtml };
 }
 
 async function sendSignatureRequest(env, { to, cc = [], clientName, number, token, issuerName, pdfBytes, filename, isRectified }) {
@@ -601,6 +610,10 @@ export async function handleAdminContracts(request, env, origin, path) {
         body?.serviceId || null
       )
       .run();
+    // Selo pós-quântico da assinatura da contratada (registro pendente; o cliente assina depois).
+    await env.DB.prepare('UPDATE contracts SET pq_seal_json = ? WHERE id = ?')
+      .bind(sig?.pqSeal ? JSON.stringify(sig.pqSeal) : null, id)
+      .run();
 
     // Rascunho vindo de proposta aceita: substituído pelo contrato real
     if (body?.draftId) {
@@ -796,6 +809,9 @@ export async function handleAdminContracts(request, env, origin, path) {
         sig?.expiresAt || null,
         id
       )
+      .run();
+    await env.DB.prepare('UPDATE contracts SET pq_seal_json = ? WHERE id = ?')
+      .bind(sig?.pqSeal ? JSON.stringify(sig.pqSeal) : null, id)
       .run();
     await env.DB.prepare('DELETE FROM contract_sign_otp WHERE contract_id = ?').bind(id).run();
 
