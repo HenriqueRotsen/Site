@@ -1,4 +1,4 @@
-import { json, corsHeaders } from '../lib/http.js';
+import { json, corsHeaders, readJson } from '../lib/http.js';
 import { uuid, nowIso } from '../lib/crypto.js';
 import { requireAdmin } from '../lib/session.js';
 import { audit } from '../lib/audit.js';
@@ -32,12 +32,30 @@ function parseDateBR(value) {
   return `${match[3]}-${match[2]}-${match[1]}`;
 }
 
+/** Confere se a fatura pode receber esta NFS-e; devolve a mensagem de erro ou null. */
+async function linkableInvoiceProblem(db, invoiceId, clientId, nfseId) {
+  const invoice = await db
+    .prepare('SELECT id, status FROM invoices WHERE id = ? AND client_id = ?')
+    .bind(invoiceId, clientId)
+    .first();
+  if (!invoice) return 'Fatura não encontrada para este cliente.';
+  if (invoice.status === 'cancelada') return 'Fatura cancelada não pode receber NFS-e.';
+  const other = await db
+    .prepare('SELECT number FROM nfse_documents WHERE invoice_id = ? AND id != ?')
+    .bind(invoiceId, nfseId || '')
+    .first();
+  if (other) return `Esta fatura já está vinculada à NFS-e ${other.number}.`;
+  return null;
+}
+
 function nfseDto(row) {
   return {
     id: row.id,
     clientId: row.client_id,
     clientName: row.client_name || null,
     invoiceId: row.invoice_id || null,
+    invoiceNumber: row.invoice_number || null,
+    invoiceTotalCents: row.invoice_total_cents ?? null,
     accessKey: row.access_key,
     number: row.number,
     competenceDate: row.competence_date,
@@ -86,9 +104,10 @@ export async function handleAdminNfse(request, env, origin, path) {
     const { page, limit, offset } = parsePagination(url);
 
     let countQuery = 'SELECT COUNT(*) as total FROM nfse_documents n WHERE 1=1';
-    let query = `SELECT n.*, c.legal_name as client_name
+    let query = `SELECT n.*, c.legal_name as client_name, i.number AS invoice_number, i.total_cents AS invoice_total_cents
                  FROM nfse_documents n
                  JOIN clients c ON c.id = n.client_id
+                 LEFT JOIN invoices i ON i.id = n.invoice_id
                  WHERE 1=1`;
     const binds = [];
 
@@ -195,12 +214,8 @@ export async function handleAdminNfse(request, env, origin, path) {
     }
 
     if (invoiceId) {
-      const invoice = await env.DB.prepare(
-        'SELECT id FROM invoices WHERE id = ? AND client_id = ?'
-      )
-        .bind(invoiceId, clientId)
-        .first();
-      if (!invoice) return json({ error: 'Fatura não encontrada para este cliente.' }, 400, origin);
+      const problem = await linkableInvoiceProblem(env.DB, invoiceId, clientId, null);
+      if (problem) return json({ error: problem }, 400, origin);
     }
 
     const existing = await env.DB.prepare('SELECT id FROM nfse_documents WHERE access_key = ?')
@@ -276,6 +291,38 @@ export async function handleAdminNfse(request, env, origin, path) {
     return json({ document: nfseDto(row) }, 201, origin);
   }
 
+  // Faturas do cliente que ainda não têm NFS-e (para vincular no envio ou depois).
+  if (path === '/admin/nfse/linkable-invoices' && request.method === 'GET') {
+    const url = new URL(request.url);
+    const clientId = url.searchParams.get('clientId');
+    const keep = url.searchParams.get('include') || '';
+    if (!clientId) return json({ invoices: [] }, 200, origin);
+    const { results } = await env.DB.prepare(
+      `SELECT i.id, i.number, i.status, i.total_cents, i.issue_date, i.due_date, i.paid_at
+       FROM invoices i
+       WHERE i.client_id = ? AND i.status NOT IN ('cancelada', 'rascunho')
+         AND (i.id = ? OR NOT EXISTS (SELECT 1 FROM nfse_documents n WHERE n.invoice_id = i.id))
+       ORDER BY i.issue_date DESC LIMIT 50`
+    )
+      .bind(clientId, keep)
+      .all();
+    return json(
+      {
+        invoices: (results || []).map((r) => ({
+          id: r.id,
+          number: r.number,
+          status: r.status,
+          totalCents: r.total_cents,
+          issueDate: r.issue_date,
+          dueDate: r.due_date,
+          paidAt: r.paid_at,
+        })),
+      },
+      200,
+      origin
+    );
+  }
+
   const pdfMatch = path.match(/^\/admin\/nfse\/([^/]+)\/pdf$/);
   if (pdfMatch && request.method === 'GET') {
     const id = pdfMatch[1];
@@ -295,10 +342,42 @@ export async function handleAdminNfse(request, env, origin, path) {
   if (match) {
     const id = match[1];
 
+    // Vincular (ou desvincular, com invoiceId null) a NFS-e a uma fatura.
+    if (request.method === 'PATCH') {
+      const body = (await readJson(request)) || {};
+      const row = await env.DB.prepare('SELECT * FROM nfse_documents WHERE id = ?').bind(id).first();
+      if (!row) return json({ error: 'NFS-e não encontrada.' }, 404, origin);
+      const invoiceId = body.invoiceId ? String(body.invoiceId) : null;
+      if (invoiceId) {
+        const problem = await linkableInvoiceProblem(env.DB, invoiceId, row.client_id, id);
+        if (problem) return json({ error: problem }, 400, origin);
+      }
+      await env.DB.prepare('UPDATE nfse_documents SET invoice_id = ?, updated_at = ? WHERE id = ?')
+        .bind(invoiceId, nowIso(), id)
+        .run();
+      await audit(env.DB, {
+        actorRole: 'admin',
+        actorId: session.admin_id,
+        action: invoiceId ? 'nfse_linked' : 'nfse_unlinked',
+        resourceType: 'nfse',
+        resourceId: id,
+        ip,
+        metadata: { invoiceId, previous: row.invoice_id || null },
+      });
+      const updated = await env.DB.prepare(
+        `SELECT n.*, c.legal_name as client_name, i.number AS invoice_number, i.total_cents AS invoice_total_cents
+         FROM nfse_documents n JOIN clients c ON c.id = n.client_id LEFT JOIN invoices i ON i.id = n.invoice_id
+         WHERE n.id = ?`
+      )
+        .bind(id)
+        .first();
+      return json({ document: nfseDto(updated) }, 200, origin);
+    }
+
     if (request.method === 'GET') {
       const row = await env.DB.prepare(
-        `SELECT n.*, c.legal_name as client_name
-         FROM nfse_documents n JOIN clients c ON c.id = n.client_id
+        `SELECT n.*, c.legal_name as client_name, i.number AS invoice_number, i.total_cents AS invoice_total_cents
+         FROM nfse_documents n JOIN clients c ON c.id = n.client_id LEFT JOIN invoices i ON i.id = n.invoice_id
          WHERE n.id = ?`
       )
         .bind(id)
