@@ -11,7 +11,7 @@ import { resolveIssuer, issuerForInvoice } from './issuer.js';
 import { buildPixPayload, cityFromCityUf } from './pix.js';
 
 export async function nextInvoiceNumber(db) {
-  return uniqueDocNumber(db, 'invoices', 'NF');
+  return uniqueDocNumber(db, 'invoices', 'FT');
 }
 
 export async function loadInvoice(db, id) {

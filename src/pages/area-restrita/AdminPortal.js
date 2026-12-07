@@ -25,7 +25,7 @@ import { ContractTemplateForm, emptyTemplateForm } from './admin/ContractTemplat
 import { syncVariablesFromBody } from '../../utils/templateVarSync';
 import { Pagination } from './admin/Pagination';
 import { MeiInsights, RevenueChart } from './admin/MeiInsights';
-import { NfseLinkModal } from './admin/NfseInvoiceLink';
+import { NfseLinkModal, NfseWaiverModal } from './admin/NfseInvoiceLink';
 
 const PAGE_SIZE = 10;
 
@@ -169,6 +169,7 @@ export function AdminPortal() {
   });
   const [nfseForm, setNfseForm] = useState(emptyNfse);
   const [linkingNfse, setLinkingNfse] = useState(null);
+  const [waivingInvoice, setWaivingInvoice] = useState(null);
   const [nfseFile, setNfseFile] = useState(null);
   const [nfseUploading, setNfseUploading] = useState(false);
   const [contracts, setContracts] = useState([]);
@@ -1568,7 +1569,33 @@ export function AdminPortal() {
                         {inv.nfseStatus === 'vinculada' ? (
                           <span className="nfse-tag nfse-tag--ok" title="NFS-e vinculada">NFS-e {inv.nfseNumber}</span>
                         ) : inv.nfseStatus === 'pendente' ? (
-                          <span className="nfse-tag nfse-tag--pending" title="Fatura emitida sem NFS-e vinculada">Pendente</span>
+                          <span className="nfse-cell">
+                            <span className="nfse-tag nfse-tag--pending" title="Fatura emitida sem NFS-e vinculada">Pendente</span>
+                            <button type="button" className="nfse-cell__action" onClick={() => setWaivingInvoice(inv)}>
+                              Dispensar
+                            </button>
+                          </span>
+                        ) : inv.nfseStatus === 'dispensada' ? (
+                          <span className="nfse-cell">
+                            <span className="nfse-tag nfse-tag--muted" title={inv.nfseWaivedReason ? `Motivo: ${inv.nfseWaivedReason}` : 'NFS-e dispensada'}>
+                              Dispensada
+                            </span>
+                            <button
+                              type="button"
+                              className="nfse-cell__action"
+                              onClick={async () => {
+                                try {
+                                  const data = await billingApi.setNfseWaiver(inv.id, { waive: false });
+                                  setInvoices((list) => list.map((x) => (x.id === inv.id ? { ...x, ...data.invoice } : x)));
+                                  setInfo(`A fatura ${inv.number} voltou a aguardar NFS-e.`);
+                                } catch (err) {
+                                  setError(err.message);
+                                }
+                              }}
+                            >
+                              Desfazer
+                            </button>
+                          </span>
                         ) : (
                           <span className="nfse-tag">—</span>
                         )}
@@ -1629,6 +1656,17 @@ export function AdminPortal() {
               total={invoicesPagination.total}
               onPageChange={setInvoicesPage}
             />
+            {waivingInvoice && (
+              <NfseWaiverModal
+                invoice={waivingInvoice}
+                onClose={() => setWaivingInvoice(null)}
+                onSaved={(updated) => {
+                  setWaivingInvoice(null);
+                  setInvoices((list) => list.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+                  setInfo(`NFS-e da fatura ${updated.number} dispensada.`);
+                }}
+              />
+            )}
           </div>
         </>
       )}

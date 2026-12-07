@@ -202,7 +202,7 @@ export async function handleAdminDashboard(request, env, origin, path) {
     // Faturas emitidas no ano sem NFS-e vinculada: receita que ainda vai entrar no teto.
     const { results: pendingRows } = await env.DB.prepare(
       // Mês de referência: o do pagamento; sem pagamento, o do vencimento.
-      `SELECT i.id, i.number, i.status, i.total_cents, i.issue_date, i.due_date, i.paid_at, c.legal_name AS client_name,
+      `SELECT i.id, i.number, i.status, i.total_cents, i.issue_date, i.due_date, i.paid_at, i.nfse_waived_at, c.legal_name AS client_name,
               COALESCE(substr(i.paid_at, 1, 10), i.due_date, i.issue_date) AS ref_date
        FROM invoices i JOIN clients c ON c.id = i.client_id
        WHERE i.status IN ('enviada', 'paga', 'atrasada')
@@ -213,7 +213,7 @@ export async function handleAdminDashboard(request, env, origin, path) {
     )
       .bind(yearStart, nextYearStart)
       .all();
-    const pendingNfse = (pendingRows || []).map((r) => ({
+    const withoutNfse = (pendingRows || []).map((r) => ({
       id: r.id,
       number: r.number,
       status: r.status,
@@ -223,8 +223,13 @@ export async function handleAdminDashboard(request, env, origin, path) {
       dueDate: r.due_date,
       clientName: r.client_name,
       month: String(r.ref_date || '').slice(0, 7),
+      waived: Boolean(r.nfse_waived_at),
     }));
+    // Pendentes: falta emitir a nota. Dispensadas: não terão nota, mas a receita conta no teto.
+    const pendingNfse = withoutNfse.filter((r) => !r.waived);
+    const waivedNfse = withoutNfse.filter((r) => r.waived);
     const pendingNfseCents = pendingNfse.reduce((sum, r) => sum + r.totalCents, 0);
+    const waivedNfseCents = waivedNfse.reduce((sum, r) => sum + r.totalCents, 0);
 
     const yearCents = Number(nfseYear?.total_cents || 0);
     const remainingCents = Math.max(0, meiLimitCents - yearCents);
@@ -251,6 +256,8 @@ export async function handleAdminDashboard(request, env, origin, path) {
           recurringByMonth: recurring.byMonth,
           pendingNfse,
           pendingNfseCents,
+          waivedNfse,
+          waivedNfseCents,
           recurringContracts: recurring.contracts,
           yearCents,
           yearCount: Number(nfseYear?.count || 0),

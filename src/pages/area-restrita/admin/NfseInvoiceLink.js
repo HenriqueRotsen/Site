@@ -128,3 +128,61 @@ export function NfseLinkModal({ doc, onClose, onSaved }) {
     </div>
   );
 }
+
+/**
+ * Dispensar a NFS-e de uma fatura: confirmação dupla (botão + caixa de confirmação).
+ * A fatura sai da lista de pendências, mas a receita continua contando no teto MEI.
+ */
+export function NfseWaiverModal({ invoice, onClose, onSaved }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await billingApi.setNfseWaiver(invoice.id, { waive: true, confirm: true, reason });
+      onSaved(data.invoice);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="admin-modal-overlay" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="admin-modal nfse-link-modal" role="dialog" aria-modal="true" aria-labelledby="nfse-waiver-title">
+        <h2 id="nfse-waiver-title">Dispensar NFS-e da fatura {invoice.number}</h2>
+        <p className="admin-modal__lead">
+          {invoice.clientName} · {formatBRL(invoice.totalCents)}
+        </p>
+        <div className="nfse-waiver__warn">
+          <strong>Esta fatura deixa de cobrar uma nota fiscal.</strong>
+          <span>
+            Ela sai da lista de NFS-e pendentes. Se a fatura foi ou for paga, o valor continua contando no teto MEI: a receita
+            existe mesmo sem nota. Você pode desfazer depois, ou vincular uma NFS-e a qualquer momento.
+          </span>
+        </div>
+        <label className="admin-field nfse-waiver__reason">
+          <span>Motivo (opcional)</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: serviço cancelado, cobrança de teste" maxLength={300} />
+        </label>
+        <label className="nfse-waiver__check">
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+          <span>Confirmo que a fatura {invoice.number} não terá NFS-e.</span>
+        </label>
+        {error && <p className="admin-alert admin-alert--error">{error}</p>}
+        <div className="admin-modal__actions">
+          <button type="button" className="admin-btn admin-btn--secondary" onClick={onClose} disabled={busy}>
+            Cancelar
+          </button>
+          <button type="button" className="admin-btn admin-btn--danger" onClick={save} disabled={busy || !confirmed}>
+            {busy ? 'Salvando…' : 'Dispensar NFS-e'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
