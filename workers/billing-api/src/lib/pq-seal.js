@@ -43,6 +43,7 @@ function fromBase64(b64) {
 async function keysFor(env) {
   const seedHex = String(env.SIGNATURE_PQ_SEED || '').trim().toLowerCase();
   if (cached && cached.seedHex === seedHex) return cached;
+  cached = null;
   const seed = hexToBytes(seedHex);
   if (!seed) return null;
   const keys = ml_dsa65.keygen(seed);
@@ -71,10 +72,37 @@ export async function pqPublicKey(env) {
   };
 }
 
+/** Registra a chave pública atual (uma vez) para verificar selos antigos após rotação. */
+async function registerKey(env, k) {
+  if (!env?.DB || k.registered) return;
+  try {
+    await env.DB.prepare('INSERT OR IGNORE INTO pq_keys (key_id, algorithm, public_key) VALUES (?, ?, ?)')
+      .bind(k.keyId, PQ_ALGORITHM, k.publicKeyB64)
+      .run();
+    k.registered = true;
+  } catch (err) {
+    console.error('pq key register failed', err?.message);
+  }
+}
+
+async function publicKeyById(env, keyId) {
+  const k = await keysFor(env);
+  if (k && k.keyId === keyId) return fromBase64(k.publicKeyB64);
+  if (!env?.DB) return null;
+  const row = await env.DB.prepare('SELECT public_key FROM pq_keys WHERE key_id = ? AND algorithm = ?')
+    .bind(keyId, PQ_ALGORITHM)
+    .first();
+  if (!row?.public_key) return null;
+  // Confere que a chave guardada corresponde ao identificador.
+  if ((await sha256Hex(row.public_key)).slice(0, 16) !== keyId) return null;
+  return fromBase64(row.public_key);
+}
+
 /** Assina a evidência canônica (texto). Devolve o selo para guardar no contrato, ou null sem chave. */
 export async function pqSeal(env, canonicalText, at = new Date()) {
   const k = await keysFor(env);
   if (!k) return null;
+  await registerKey(env, k);
   const signature = ml_dsa65.sign(encoder.encode(canonicalText), k.keys.secretKey, {
     context: encoder.encode(PQ_CONTEXT),
   });
@@ -92,11 +120,10 @@ export async function pqSeal(env, canonicalText, at = new Date()) {
 /** Confere o selo com a chave pública atual. */
 export async function pqVerify(env, canonicalText, seal) {
   if (!seal?.signature) return { present: false, valid: false };
-  const k = await keysFor(env);
-  if (!k) return { present: true, valid: false, reason: 'chave indisponível' };
-  if (seal.keyId !== k.keyId) return { present: true, valid: false, reason: 'chave diferente' };
+  const publicKey = await publicKeyById(env, seal.keyId);
+  if (!publicKey) return { present: true, valid: false, reason: 'chave não registrada' };
   try {
-    const valid = ml_dsa65.verify(fromBase64(seal.signature), encoder.encode(canonicalText), k.keys.publicKey, {
+    const valid = ml_dsa65.verify(fromBase64(seal.signature), encoder.encode(canonicalText), publicKey, {
       context: encoder.encode(seal.context || PQ_CONTEXT),
     });
     return { present: true, valid, algorithm: seal.algorithm, keyId: seal.keyId, sealedAt: seal.sealedAt };
