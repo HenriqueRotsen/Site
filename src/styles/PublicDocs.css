@@ -317,6 +317,14 @@
   border-radius: 20px;
   overflow: hidden;
   background: #f4f2ee;
+  /* O documento acompanha a rolagem e ocupa a altura visível inteira,
+     mesmo quando o painel de assinatura é mais alto que ele. */
+  position: sticky;
+  top: 88px;
+  align-self: start;
+  height: calc(100vh - 112px);
+  height: calc(100dvh - 112px);
+  min-height: 520px;
 }
 
 .pd-sign__doc-bar {
@@ -332,9 +340,9 @@
 }
 
 .pd-sign__frame {
+  flex: 1;
   width: 100%;
-  height: calc(100vh - 170px);
-  min-height: 520px;
+  min-height: 0;
   border: 0;
   background: #ffffff;
 }
@@ -1076,9 +1084,11 @@
     position: static;
   }
 
-  .pd-sign__frame {
-    height: 70vh;
-    min-height: 420px;
+  .pd-sign__doc {
+    position: static;
+    height: 75vh;
+    height: 75dvh;
+    min-height: 460px;
   }
 }
 
