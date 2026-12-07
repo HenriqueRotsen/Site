@@ -65,7 +65,7 @@ export function VerifyPanel({ initialCode = '', tone = 'light' }) {
     run(hash);
   };
 
-  const valid = result?.found && result.intact && result.signersOk && result.sealOk;
+  const valid = result?.found && result.intact && result.signersOk && result.sealOk && (!result.pq?.present || result.pq.valid);
   const signed = valid && result.status === 'assinado';
 
   return (
@@ -152,6 +152,11 @@ export function VerifyPanel({ initialCode = '', tone = 'light' }) {
               <Check ok={result.intact}>Texto idêntico ao enviado para assinatura</Check>
               <Check ok={result.signersOk}>Cada assinatura se refere a este texto</Check>
               <Check ok={result.sealOk}>Registro selado pelo servidor, sem alterações</Check>
+              {result.pq?.present && (
+                <Check ok={result.pq.valid}>
+                  Selo pós-quântico {result.pq.algorithm} ({result.pq.standard}) válido
+                </Check>
+              )}
             </ul>
             <div className="vp-signers">
               {result.signers.map((s) => (

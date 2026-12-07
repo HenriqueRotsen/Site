@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
+    "@noble/post-quantum": "0.7.1",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {

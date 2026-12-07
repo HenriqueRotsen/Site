@@ -3,13 +3,16 @@
 // Integridade:
 //   content_hash  = SHA-256 do documento completo congelado no envio (document_html)
 //   evidence_hmac = HMAC-SHA256 (chave do servidor) sobre o hash + registros das duas assinaturas
-// O hash prova que o texto não mudou; o HMAC prova que o registro de assinaturas foi gerado
+//   pq_seal_json  = assinatura digital pós-quântica ML-DSA-65 (NIST FIPS 204) sobre a mesma evidência,
+//                   verificável por qualquer pessoa com a chave pública (/public/signing-key)
+// O hash prova que o texto não mudou; os selos provam que o registro de assinaturas foi gerado
 // por este servidor e não foi editado depois. Um gatilho no banco impede alterar contrato assinado.
 //
 // Base legal: MP 2.200-2/2001, art. 10, § 2º, e Lei 14.063/2020 (assinatura eletrônica entre
 // particulares, admitida pelas partes).
 
 import { hmacSha256Hex, sha256Hex } from './crypto.js';
+import { pqSeal, pqVerify, PQ_ALGORITHM, PQ_STANDARD } from './pq-seal.js';
 
 export const SIGN_LINK_DAYS = 30;
 export const SIGN_OTP_MINUTES = 10;
@@ -146,7 +149,7 @@ export function clientSignatureRecord({
   };
 }
 
-function canonicalEvidence({ contractId, number, revision, contentHash, issuerSignature, clientSignature }) {
+export function canonicalEvidence({ contractId, number, revision, contentHash, issuerSignature, clientSignature }) {
   return JSON.stringify({
     contractId,
     number,
@@ -159,6 +162,11 @@ function canonicalEvidence({ contractId, number, revision, contentHash, issuerSi
 
 export async function evidenceHmac(env, evidence) {
   return hmacSha256Hex(signingSecret(env), canonicalEvidence(evidence));
+}
+
+/** Selo pós-quântico (ML-DSA-65) da mesma evidência; null se a chave não estiver configurada. */
+export async function evidencePqSeal(env, evidence, at = new Date()) {
+  return pqSeal(env, canonicalEvidence(evidence), at);
 }
 
 export function parseJson(raw) {
@@ -189,7 +197,19 @@ export async function verifyContractRow(env, row) {
     });
     sealOk = expected === row.evidence_hmac;
   }
-  return { intact, signersOk, sealOk, issuerSignature, clientSignature };
+  const pq = await pqVerify(
+    env,
+    canonicalEvidence({
+      contractId: row.id,
+      number: row.number,
+      revision: row.revision,
+      contentHash: row.content_hash,
+      issuerSignature,
+      clientSignature,
+    }),
+    parseJson(row.pq_seal_json)
+  );
+  return { intact, signersOk, sealOk, pq, issuerSignature, clientSignature };
 }
 
 // ---------- Certificado anexado ao PDF ----------
@@ -232,7 +252,7 @@ function signerBlock(title, sig, pendingText) {
   </div>`;
 }
 
-export function signatureCertificateHtml({ env, number, revision, hash, issuerSignature, clientSignature }) {
+export function signatureCertificateHtml({ env, number, revision, hash, issuerSignature, clientSignature, pqSeal = null }) {
   const complete = Boolean(issuerSignature && clientSignature);
   return `<section class="sig-cert">
   <style>
@@ -253,6 +273,9 @@ export function signatureCertificateHtml({ env, number, revision, hash, issuerSi
     .sig-cert__hash{margin-top:14px;border:1px dashed #bbb;border-radius:10px;padding:12px 14px;font-size:10px}
     .sig-cert__hash code{display:block;font-family:'Courier New',monospace;font-size:10.5px;word-break:break-all;margin:4px 0 8px;color:#000}
     .sig-cert__legal{font-size:9px;color:#666;line-height:1.5;margin-top:12px}
+    .sig-cert__pq{margin-top:12px;border:1px solid #c9b48a;background:#faf7f0;border-radius:10px;padding:12px 14px;font-size:10px;line-height:1.5}
+    .sig-cert__pq strong{display:block;font-size:10.5px;margin-bottom:2px}
+    .sig-cert__pq code{font-family:'Courier New',monospace;font-size:9.5px;word-break:break-all;color:#000}
   </style>
   <h2>Registro de assinaturas eletrônicas</h2>
   <p class="sig-cert__lead">Contrato ${escapeHtml(number)}${revision ? ` · revisão ${escapeHtml(String(revision))}` : ''}</p>
@@ -268,10 +291,21 @@ export function signatureCertificateHtml({ env, number, revision, hash, issuerSi
     <code>${escapeHtml(hash)}</code>
     Para conferir a autenticidade, acesse <strong>${escapeHtml(siteBase(env).replace(/^https?:\/\//, ''))}/#/verificar</strong> e informe o código acima.
   </div>
+  ${
+    pqSeal
+      ? `<div class="sig-cert__pq">
+    <strong>Selo criptográfico pós-quântico · ${escapeHtml(pqSeal.algorithm || PQ_ALGORITHM)} (${escapeHtml(pqSeal.standard || PQ_STANDARD)})</strong>
+    O registro de assinaturas acima é assinado digitalmente com ML-DSA-65, algoritmo resistente a computadores quânticos
+    padronizado pelo NIST (FIPS 204, 2024). O selo é conferido com a chave pública da plataforma na página de verificação.
+    <br />Chave: <code>${escapeHtml(pqSeal.keyId)}</code> · Evidência (SHA-256): <code>${escapeHtml(pqSeal.evidenceSha256)}</code>
+    <br />Selado em ${escapeHtml(formatDateTimeBR(pqSeal.sealedAt))} (horário de Brasília)
+  </div>`
+      : ''
+  }
   <p class="sig-cert__legal">
     Documento assinado eletronicamente nos termos da Medida Provisória nº 2.200-2/2001, art. 10, § 2º, e da Lei nº 14.063/2020,
     cujo meio de comprovação de autoria e integridade foi aceito pelas partes. Cada assinatura registra nome, documento, e-mail,
-    data e hora, endereço IP e o código do documento assinado. O registro é selado pelo servidor (HMAC-SHA256), e qualquer
+    data e hora, endereço IP e o código do documento assinado. O registro é selado pelo servidor (HMAC-SHA256${pqSeal ? ' e ML-DSA-65' : ''}), e qualquer
     alteração no texto após o envio invalida o código de verificação.
   </p>
 </section>`;
